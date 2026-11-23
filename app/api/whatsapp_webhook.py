@@ -1,0 +1,135 @@
+import hashlib
+import hmac
+import logging
+from typing import Annotated
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
+from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel, Field, ValidationError
+
+from app.application.handle_message import IncomingMessage, handle_message
+from app.config import Settings, get_settings
+from app.infrastructure.whatsapp_client import WhatsAppClient
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/webhook/whatsapp", tags=["whatsapp"])
+
+SettingsDep = Annotated[Settings, Depends(get_settings)]
+
+
+# --- Esquema del payload de Meta (solo los campos que usamos) ---
+# Pydantic ignora por defecto los campos extra, así que si Meta añade
+# campos nuevos no se rompe nada.
+
+
+class TextBody(BaseModel):
+    body: str
+
+
+class WAMessage(BaseModel):
+    from_: str = Field(alias="from")  # "from" es palabra reservada en Python
+    id: str
+    type: str
+    text: TextBody | None = None
+
+
+class ChangeValue(BaseModel):
+    messages: list[WAMessage] = []  # ausente en avisos de estado (entregado, leído)
+
+
+class Change(BaseModel):
+    field: str
+    value: ChangeValue
+
+
+class Entry(BaseModel):
+    changes: list[Change] = []
+
+
+class WebhookPayload(BaseModel):
+    object: str
+    entry: list[Entry] = []
+
+
+# --- Dependencias ---
+
+
+def get_whatsapp_client(request: Request, settings: SettingsDep) -> WhatsAppClient:
+    return WhatsAppClient(
+        access_token=settings.whatsapp_access_token.get_secret_value(),
+        phone_number_id=settings.whatsapp_phone_number_id,
+        api_version=settings.whatsapp_api_version,
+        http=request.app.state.http,  # creado en el lifespan de main.py
+    )
+
+
+def is_valid_signature(body: bytes, signature_header: str | None, app_secret: str) -> bool:
+    """Meta firma el cuerpo con HMAC-SHA256 usando el App Secret.
+
+    Si la firma no coincide, la petición no viene de Meta (o fue alterada).
+    compare_digest compara en tiempo constante para no filtrar información
+    a través del tiempo de respuesta (timing attack).
+    """
+    if not signature_header or not signature_header.startswith("sha256="):
+        return False
+    expected = hmac.new(app_secret.encode(), body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, signature_header.removeprefix("sha256="))
+
+
+# --- Endpoints ---
+
+
+@router.get("", response_class=PlainTextResponse)
+def verify(
+    settings: SettingsDep,
+    mode: Annotated[str, Query(alias="hub.mode")],
+    token: Annotated[str, Query(alias="hub.verify_token")],
+    challenge: Annotated[str, Query(alias="hub.challenge")],
+) -> str:
+    """Meta llama aquí una vez, al configurar el webhook, para comprobar que la URL es nuestra."""
+    expected = settings.whatsapp_verify_token.get_secret_value()
+    if mode == "subscribe" and hmac.compare_digest(token, expected):
+        return challenge
+    raise HTTPException(status_code=403, detail="Verification failed")
+
+
+@router.post("")
+async def receive(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    settings: SettingsDep,
+    whatsapp: Annotated[WhatsAppClient, Depends(get_whatsapp_client)],
+) -> dict[str, str]:
+    """Recibe eventos de WhatsApp: mensajes nuevos y avisos de estado."""
+    # Necesitamos el cuerpo crudo (bytes exactos) para validar la firma;
+    # por eso no dejamos que FastAPI lo parsee automáticamente.
+    body = await request.body()
+    signature = request.headers.get("X-Hub-Signature-256")
+    if not is_valid_signature(body, signature, settings.whatsapp_app_secret.get_secret_value()):
+        logger.warning("Webhook con firma inválida rechazado")
+        raise HTTPException(status_code=403, detail="Invalid signature")
+
+    try:
+        payload = WebhookPayload.model_validate_json(body)
+    except ValidationError:
+        # Respondemos 200 igualmente: si devolvemos error, Meta reintenta
+        # el mismo payload una y otra vez.
+        logger.exception("Payload de WhatsApp con formato inesperado")
+        return {"status": "ignored"}
+
+    for entry in payload.entry:
+        for change in entry.changes:
+            for msg in change.value.messages:
+                # Registramos id y tipo, NUNCA el contenido: es información personal.
+                logger.info("Mensaje recibido id=%s type=%s", msg.id, msg.type)
+                incoming = IncomingMessage(
+                    message_id=msg.id,
+                    sender=msg.from_,
+                    type=msg.type,
+                    text=msg.text.body if msg.text else None,
+                )
+                # Meta espera un 200 rápido: la respuesta se envía después.
+                background_tasks.add_task(handle_message, incoming, whatsapp)
+
+    return {"status": "ok"}

@@ -1,0 +1,150 @@
+import hashlib
+import hmac
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.api.whatsapp_webhook import get_whatsapp_client
+from app.main import app
+
+URL = "/webhook/whatsapp"
+APP_SECRET = "test-app-secret"  # el mismo que en conftest.py
+
+
+class FakeWhatsAppClient:
+    """Sustituye al cliente real: guarda lo que se enviaría en vez de llamar a Meta."""
+
+    def __init__(self):
+        self.sent: list[tuple[str, str]] = []
+
+    async def send_text(self, to: str, body: str) -> None:
+        self.sent.append((to, body))
+
+
+@pytest.fixture
+def fake_client():
+    fake = FakeWhatsAppClient()
+    app.dependency_overrides[get_whatsapp_client] = lambda: fake
+    yield fake
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def client():
+    return TestClient(app)
+
+
+def sign(body: bytes, secret: str = APP_SECRET) -> str:
+    return "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+
+
+def text_message_payload(sender: str = "34600111222", text: str = "Hola") -> dict:
+    """Forma real (simplificada) de lo que envía Meta al recibir un texto."""
+    return {
+        "object": "whatsapp_business_account",
+        "entry": [
+            {
+                "id": "WABA_ID",
+                "changes": [
+                    {
+                        "field": "messages",
+                        "value": {
+                            "messaging_product": "whatsapp",
+                            "metadata": {"phone_number_id": "123456789"},
+                            "messages": [
+                                {
+                                    "from": sender,
+                                    "id": "wamid.ABC",
+                                    "timestamp": "1700000000",
+                                    "type": "text",
+                                    "text": {"body": text},
+                                }
+                            ],
+                        },
+                    }
+                ],
+            }
+        ],
+    }
+
+
+def post_signed(client: TestClient, payload: dict, secret: str = APP_SECRET):
+    body = json.dumps(payload).encode()
+    return client.post(
+        URL,
+        content=body,
+        headers={"Content-Type": "application/json", "X-Hub-Signature-256": sign(body, secret)},
+    )
+
+
+# --- Verificación (GET) ---
+
+
+def test_verify_returns_challenge_with_correct_token(client):
+    response = client.get(
+        URL,
+        params={"hub.mode": "subscribe", "hub.verify_token": "test-verify-token", "hub.challenge": "42"},
+    )
+
+    assert response.status_code == 200
+    assert response.text == "42"
+
+
+def test_verify_rejects_wrong_token(client):
+    response = client.get(
+        URL,
+        params={"hub.mode": "subscribe", "hub.verify_token": "wrong", "hub.challenge": "42"},
+    )
+
+    assert response.status_code == 403
+
+
+# --- Recepción (POST) ---
+
+
+def test_text_message_is_echoed(client, fake_client):
+    response = post_signed(client, text_message_payload(sender="34600111222", text="Hola Kompai"))
+
+    assert response.status_code == 200
+    assert fake_client.sent == [("34600111222", "Eco: Hola Kompai")]
+
+
+def test_rejects_invalid_signature(client, fake_client):
+    response = post_signed(client, text_message_payload(), secret="otro-secreto")
+
+    assert response.status_code == 403
+    assert fake_client.sent == []
+
+
+def test_rejects_missing_signature(client, fake_client):
+    response = client.post(URL, json=text_message_payload())
+
+    assert response.status_code == 403
+    assert fake_client.sent == []
+
+
+def test_status_update_is_ignored(client, fake_client):
+    # Meta también avisa de "entregado"/"leído": no hay que contestar a eso.
+    payload = text_message_payload()
+    value = payload["entry"][0]["changes"][0]["value"]
+    del value["messages"]
+    value["statuses"] = [{"id": "wamid.ABC", "status": "delivered"}]
+
+    response = post_signed(client, payload)
+
+    assert response.status_code == 200
+    assert fake_client.sent == []
+
+
+def test_non_text_message_gets_polite_reply(client, fake_client):
+    payload = text_message_payload()
+    message = payload["entry"][0]["changes"][0]["value"]["messages"][0]
+    message["type"] = "image"
+    del message["text"]
+    message["image"] = {"id": "MEDIA_ID"}
+
+    response = post_signed(client, payload)
+
+    assert response.status_code == 200
+    assert fake_client.sent == [("34600111222", "Por ahora solo entiendo mensajes de texto.")]

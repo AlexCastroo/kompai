@@ -25,15 +25,41 @@ Documentación interactiva: http://127.0.0.1:8000/docs
 uv run pytest
 ```
 
+## Desarrollo con WhatsApp
+
+Meta necesita una URL pública para enviar los webhooks. Usamos ngrok con un dominio fijo:
+
+```bash
+uv run fastapi dev                                   # terminal 1
+ngrok http 127.0.0.1:8000 --url=<tu-dominio>.ngrok-free.dev   # terminal 2
+```
+
+- Webhook en Meta: `https://<tu-dominio>/webhook/whatsapp`, con el verify token de tu `.env`, suscrito al campo `messages`.
+- Usa `127.0.0.1` y no `8000` a secas: ngrok intenta IPv6 (`::1`) y el servidor escucha en IPv4.
+- Después de cambiar `.env` hay que reiniciar el servidor (la recarga solo vigila los `.py`).
+- El token temporal de Meta caduca a las 24 h.
+- Mientras la app de Meta no está publicada, Meta **no entrega** mensajes reales al webhook.
+
+Para simular un mensaje entrante firmado (prueba el flujo completo, incluida la respuesta real):
+
+```bash
+uv run python -m scripts.simulate_message <tu_numero_sin_+> "Hola"
+```
+
+Inspector de peticiones de ngrok: http://127.0.0.1:4040
+
 ## Estructura
 
 ```
 app/
-  main.py        # crea la app FastAPI y registra routers
-  config.py      # configuración validada con pydantic-settings
-  api/           # endpoints y webhooks
-tests/           # pytest
-docs/decisions/  # decisiones de arquitectura (ADR)
+  main.py          # crea la app FastAPI, registra routers y el cliente HTTP compartido
+  config.py        # configuración validada con pydantic-settings
+  api/             # endpoints y webhooks (entrada HTTP)
+  application/     # casos de uso: qué hacer con cada mensaje
+  infrastructure/  # integraciones externas (WhatsApp Graph API)
+scripts/           # utilidades de desarrollo
+tests/             # pytest
+docs/decisions/    # decisiones de arquitectura (ADR)
 ```
 
-Las capas `application/`, `domain/`, `infrastructure/`, `ai/` y `workers/` se crearán cuando se necesiten.
+Las capas `domain/`, `ai/` y `workers/` se crearán cuando se necesiten.

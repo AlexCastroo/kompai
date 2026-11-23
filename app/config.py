@@ -29,7 +29,7 @@ class Settings(BaseSettings):
     whatsapp_verify_token: SecretStr
     # "App Secret" de la app de Meta: sirve para validar la firma de cada webhook.
     whatsapp_app_secret: SecretStr
-    whatsapp_api_version: str = "v23.0"
+    whatsapp_api_version: str = "v25.0"
 
 
 @lru_cache

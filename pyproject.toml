@@ -1,0 +1,21 @@
+[project]
+name = "kompai"
+version = "0.1.0"
+description = "Kompai: asistente personal de IA por WhatsApp"
+authors = [
+    { name = "AlexCastro", email = "castroecija.alejandro@gmail.com" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi[standard]>=0.165.0",
+    "pydantic-settings>=2.16.3",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]

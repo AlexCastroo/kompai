@@ -1,6 +1,15 @@
 # Hito 3: Respuestas con OpenAI
 
-**Estado:** 📝 Diseño parcialmente aprobado (2026-11-24): SDK ✅, Responses API ✅, `Europe/Madrid` ✅. Pendientes: personalidad y API key.
+**Estado:** ✅ Funcionando de punta a punta (2026-11-24) · ⏳ pendiente: ajuste del system prompt
+
+Decisiones aprobadas:
+- SDK oficial `openai` + Responses API.
+- Modelo `gpt-5.4-mini` (configurable con `OPENAI_MODEL`).
+- Personalidad: el borrador de este documento, tal cual.
+- Zona horaria `Europe/Madrid` + dependencia `tzdata` (Windows no trae la base de datos de zonas horarias que usa `zoneinfo`).
+
+Detalle técnico: los modelos `gpt-5.x` son de **razonamiento**: "piensan" antes de responder y esos tokens de razonamiento **cuentan dentro de `max_output_tokens`**.
+Por eso el esfuerzo de razonamiento será configurable (`OPENAI_REASONING_EFFORT`, bajo por defecto) y una respuesta vacía se tratará como error.
 
 > Nota: el SDK `openai` se añadió a `pyproject.toml` antes de aprobar este diseño (fue un error de proceso). Después se aprobó la opción A, así que se mantiene.
 
@@ -101,11 +110,58 @@ La zona horaria será configurable (`TIMEZONE`).
 2. `simulate_message` con "Hola, ¿qué puedes hacer?" → respuesta generada por la IA en el móvil.
 3. Probar un error a propósito (por ejemplo, una API key falsa) → llega el mensaje de disculpa y el log explica la causa.
 
-## Preguntas abiertas para ti
+## Preguntas abiertas (resueltas)
 
-1. ¿Apruebas las opciones recomendadas (SDK + Responses API)?
-2. ¿Quieres cambiar algo de la personalidad: tono, tuteo/usted, nombre de la usuaria?
-3. ¿La zona horaria es `Europe/Madrid`?
+1. SDK + Responses API → ✅ aprobado.
+2. Personalidad → ✅ el borrador, tal cual.
+3. Zona horaria → ✅ `Europe/Madrid`.
+
+---
+
+## Lo que pasó realmente (diario)
+
+### Construido
+
+Todo lo de la tabla de archivos, más:
+- `scripts/ask_ai.py`: llamada real a OpenAI desde la terminal, sin WhatsApp (`--show-prompt` muestra las instrucciones).
+- `store=False` en la llamada: OpenAI no guarda las conversaciones. Añadido por privacidad; no estaba en el diseño.
+- Dependencia `tzdata` (aprobada): Windows no trae la base de datos de zonas horarias.
+- Documentos: [llamada a la API de OpenAI](../conceptos/llamada-api-openai.md) y el [flujo completo](../flujos/mensaje-whatsapp.md) actualizado.
+
+### Problemas encontrados
+
+| Problema | Causa | Solución |
+|----------|-------|----------|
+| `ZoneInfoNotFoundError: Europe/Madrid` | Windows no incluye la base de datos IANA que usa `zoneinfo` | Dependencia `tzdata` |
+| `429 You have no credits remaining` | Cuenta de OpenAI sin saldo (listar modelos es gratis; generar, no) | Cargar saldo |
+| El log de peticiones HTTP no se silenciaba | El SDK de `openai` usa el logger `httpx2`, no `httpx` | Silenciar ambos en `main.py` |
+| `simulate_message` respondía 200, pero no llegaba nada al móvil | El servidor seguía ejecutando el código antiguo | Reiniciar el servidor |
+| El modelo dijo **"Apuntado en el chat"** sin guardar nada | El system prompt era ambiguo y el modelo pequeño lo interpretó a su manera | ⏳ Pendiente: endurecer la regla del prompt (propuesta abajo) |
+| Diagnóstico confuso: `getaddrinfo failed` | Era el entorno aislado del asistente (sin red en segundo plano), **no** un fallo de Kompai | Se descartó; el log del servidor real es la fuente de verdad |
+
+### Lección: el system prompt no es una garantía
+
+Ante "Mañana tengo que ir a la cooperativa a las 12…", el modelo respondió *"Apuntado en el chat…"*, pero **no se guardó nada**.
+Una usuaria entendería que Kompai se lo recordará. El modelo **entendió perfectamente** la petición (día, hora, lugar, material), pero no tiene manos ni memoria.
+Eso llegará con las herramientas (Hito 4) y la base de datos (Fase 4).
+
+Propuesta pendiente de aprobación para el prompt:
+
+```
+Todavía NO puedes guardar tareas, recordatorios ni datos, y NO puedes enviar
+avisos más tarde. Nunca digas ni insinúes que has apuntado, guardado o que
+recordarás algo. Si te lo piden, di claramente que aún no sabes hacerlo y
+sugiere que lo apunten en su agenda o en una alarma del móvil.
+```
+
+### Verificación
+
+| # | Prueba | Resultado |
+|---|--------|-----------|
+| 1 | `uv run pytest` | ✅ 17 tests en verde, sin llamar a OpenAI |
+| 2 | `scripts.ask_ai` (llamada real) | ✅ Fecha correcta, tono correcto (~150 tokens de entrada, ~4 s) |
+| 3 | `simulate_message` → servidor → OpenAI → WhatsApp | ✅ Respuesta de la IA recibida en el móvil (133 + 100 tokens, 2,8 s) |
+| 4 | Error controlado (sin saldo) | ✅ Parcial: la llamada directa mostró `RateLimitError` tras 2 reintentos. Falta ver la disculpa llegar al móvil |
 
 ## Preguntas de comprobación (para después del hito)
 

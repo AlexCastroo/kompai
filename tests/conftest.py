@@ -11,5 +11,6 @@ os.environ.update(
         "WHATSAPP_PHONE_NUMBER_ID": "123456789",
         "WHATSAPP_VERIFY_TOKEN": "test-verify-token",
         "WHATSAPP_APP_SECRET": "test-app-secret",
+        "OPENAI_API_KEY": "test-openai-key",
     }
 )

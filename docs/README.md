@@ -18,7 +18,7 @@ El objetivo es poder entender (y explicar) cada pieza del proyecto, no solo que 
 |---|------|--------|
 | 1 | [Esqueleto del backend](hitos/01-esqueleto-backend.md) | ✅ Hecho |
 | 2 | [Webhook de WhatsApp con eco](hitos/02-webhook-whatsapp.md) | ✅ Hecho |
-| 3 | [Respuestas con OpenAI](hitos/03-openai.md) | 📝 Diseño pendiente de aprobación |
+| 3 | [Respuestas con OpenAI](hitos/03-openai.md) | ✅ Funciona · ajuste de prompt pendiente |
 
 ## Conceptos
 
@@ -33,6 +33,7 @@ El objetivo es poder entender (y explicar) cada pieza del proyecto, no solo que 
 | [Túnel (ngrok)](conceptos/tunel-ngrok.md) | Cómo Meta llega a un servidor que corre en tu PC |
 | [Tests y dobles](conceptos/tests-y-dobles.md) | Probar el código sin llamar a servicios reales |
 | [Modelos de lenguaje (LLM)](conceptos/modelos-de-lenguaje.md) | Qué es y cómo se usa un modelo como los de OpenAI |
+| [Llamada a la API de OpenAI](conceptos/llamada-api-openai.md) | Qué se envía a OpenAI, qué devuelve y cómo se gestionan los errores |
 | [Tareas programadas](conceptos/tareas-programadas.md) | Cómo Kompai actúa a una hora concreta (resumen de las 8:00) — *Fase 5* |
 
 ## Otras carpetas

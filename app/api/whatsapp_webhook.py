@@ -7,6 +7,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, R
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field, ValidationError
 
+from app.ai.responder import OpenAIResponder
 from app.application.handle_message import IncomingMessage, handle_message
 from app.config import Settings, get_settings
 from app.infrastructure.whatsapp_client import WhatsAppClient
@@ -64,6 +65,16 @@ def get_whatsapp_client(request: Request, settings: SettingsDep) -> WhatsAppClie
     )
 
 
+def get_responder(request: Request, settings: SettingsDep) -> OpenAIResponder:
+    return OpenAIResponder(
+        client=request.app.state.openai,  # creado en el lifespan de main.py
+        model=settings.openai_model,
+        timezone=settings.timezone,
+        max_output_tokens=settings.openai_max_output_tokens,
+        reasoning_effort=settings.openai_reasoning_effort,
+    )
+
+
 def is_valid_signature(body: bytes, signature_header: str | None, app_secret: str) -> bool:
     """Meta firma el cuerpo con HMAC-SHA256 usando el App Secret.
 
@@ -100,6 +111,7 @@ async def receive(
     background_tasks: BackgroundTasks,
     settings: SettingsDep,
     whatsapp: Annotated[WhatsAppClient, Depends(get_whatsapp_client)],
+    responder: Annotated[OpenAIResponder, Depends(get_responder)],
 ) -> dict[str, str]:
     """Recibe eventos de WhatsApp: mensajes nuevos y avisos de estado."""
     # Necesitamos el cuerpo crudo (bytes exactos) para validar la firma;
@@ -130,6 +142,6 @@ async def receive(
                     text=msg.text.body if msg.text else None,
                 )
                 # Meta espera un 200 rápido: la respuesta se envía después.
-                background_tasks.add_task(handle_message, incoming, whatsapp)
+                background_tasks.add_task(handle_message, incoming, whatsapp, responder)
 
     return {"status": "ok"}

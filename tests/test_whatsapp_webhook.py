@@ -5,7 +5,8 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api.whatsapp_webhook import get_whatsapp_client
+from app.api.whatsapp_webhook import get_responder, get_whatsapp_client
+from app.application.handle_message import NON_TEXT_MESSAGE
 from app.main import app
 
 URL = "/webhook/whatsapp"
@@ -22,10 +23,18 @@ class FakeWhatsAppClient:
         self.sent.append((to, body))
 
 
+class FakeResponder:
+    """Sustituye a OpenAI: responde siempre con un texto fijo."""
+
+    async def reply(self, text: str) -> str:
+        return f"IA: {text}"
+
+
 @pytest.fixture
 def fake_client():
     fake = FakeWhatsAppClient()
     app.dependency_overrides[get_whatsapp_client] = lambda: fake
+    app.dependency_overrides[get_responder] = lambda: FakeResponder()
     yield fake
     app.dependency_overrides.clear()
 
@@ -103,11 +112,11 @@ def test_verify_rejects_wrong_token(client):
 # --- Recepción (POST) ---
 
 
-def test_text_message_is_echoed(client, fake_client):
+def test_text_message_is_answered(client, fake_client):
     response = post_signed(client, text_message_payload(sender="34600111222", text="Hola Kompai"))
 
     assert response.status_code == 200
-    assert fake_client.sent == [("34600111222", "Eco: Hola Kompai")]
+    assert fake_client.sent == [("34600111222", "IA: Hola Kompai")]
 
 
 def test_rejects_invalid_signature(client, fake_client):
@@ -147,4 +156,4 @@ def test_non_text_message_gets_polite_reply(client, fake_client):
     response = post_signed(client, payload)
 
     assert response.status_code == 200
-    assert fake_client.sent == [("34600111222", "Por ahora solo entiendo mensajes de texto.")]
+    assert fake_client.sent == [("34600111222", NON_TEXT_MESSAGE)]

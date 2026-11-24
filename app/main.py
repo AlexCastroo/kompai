@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 
 import httpx
 from fastapi import FastAPI
+from openai import AsyncOpenAI
 
 from app.api import health, whatsapp_webhook
 from app.config import get_settings
@@ -12,14 +13,26 @@ logging.basicConfig(
     level=settings.log_level,
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
 )
+# httpx registra cada petición en nivel INFO, incluida la URL. Lo bajamos a
+# WARNING para no llenar el log (y no exponer identificadores en las URLs).
+for noisy_logger in ("httpx", "httpx2"):  # el SDK de openai usa "httpx2"
+    logging.getLogger(noisy_logger).setLevel(logging.WARNING)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Un único cliente HTTP para toda la app: reutiliza conexiones (más rápido)
-    # y se cierra limpiamente al apagar el servidor.
-    async with httpx.AsyncClient(timeout=10.0) as http:
+    # Clientes compartidos por toda la app: reutilizan conexiones (más rápido)
+    # y se cierran limpiamente al apagar el servidor.
+    async with (
+        httpx.AsyncClient(timeout=10.0) as http,
+        AsyncOpenAI(
+            api_key=settings.openai_api_key.get_secret_value(),
+            timeout=settings.openai_timeout_seconds,
+            max_retries=2,  # reintenta errores temporales (red, 429, 5xx)
+        ) as openai_client,
+    ):
         app.state.http = http
+        app.state.openai = openai_client
         yield
 
 

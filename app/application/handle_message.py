@@ -4,6 +4,9 @@ from typing import Protocol
 
 logger = logging.getLogger(__name__)
 
+NON_TEXT_MESSAGE = "Por ahora solo entiendo mensajes de texto."
+APOLOGY_MESSAGE = "Lo siento, ahora mismo no puedo responder. Inténtalo en un rato."
+
 
 @dataclass(frozen=True)
 class IncomingMessage:
@@ -21,15 +24,25 @@ class MessageSender(Protocol):
     async def send_text(self, to: str, body: str) -> None: ...
 
 
-async def handle_message(message: IncomingMessage, sender: MessageSender) -> None:
-    """Decide qué responder a un mensaje entrante.
+class Responder(Protocol):
+    """Lo único que este caso de uso necesita saber de la IA."""
 
-    Hito 2: eco. En el Hito 3 aquí se llamará al modelo de OpenAI.
-    """
+    async def reply(self, text: str) -> str: ...
+
+
+async def handle_message(
+    message: IncomingMessage, sender: MessageSender, responder: Responder
+) -> None:
+    """Decide qué responder a un mensaje entrante y lo envía."""
     if message.type == "text" and message.text:
-        reply = f"Eco: {message.text}"
+        try:
+            reply = await responder.reply(message.text)
+        except Exception:
+            # La usuaria nunca se queda sin respuesta; el detalle va al log.
+            logger.exception("La IA falló al procesar el mensaje %s", message.message_id)
+            reply = APOLOGY_MESSAGE
     else:
-        reply = "Por ahora solo entiendo mensajes de texto."
+        reply = NON_TEXT_MESSAGE
 
     try:
         await sender.send_text(to=message.sender, body=reply)

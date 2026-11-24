@@ -31,6 +31,18 @@ class Settings(BaseSettings):
     whatsapp_app_secret: SecretStr
     whatsapp_api_version: str = "v25.0"
 
+    # --- OpenAI ---
+    openai_api_key: SecretStr
+    openai_model: str = "gpt-5.4-mini"
+    # Límite de tokens de salida (en modelos de razonamiento incluye lo que "piensa").
+    openai_max_output_tokens: int = 1000
+    # Cuánto razona el modelo antes de responder: más = mejor pero más lento y caro.
+    openai_reasoning_effort: str = "low"
+    openai_timeout_seconds: float = 30.0
+
+    # Zona horaria de la usuaria: se usa para decirle al modelo la fecha y hora.
+    timezone: str = "Europe/Madrid"
+
 
 @lru_cache
 def get_settings() -> Settings:

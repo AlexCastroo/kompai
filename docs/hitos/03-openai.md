@@ -1,9 +1,8 @@
 # Hito 3: Respuestas con OpenAI
 
-**Estado:** 📝 Diseño pendiente de aprobación
+**Estado:** 📝 Diseño parcialmente aprobado (2026-11-24): SDK ✅, Responses API ✅, `Europe/Madrid` ✅. Pendientes: personalidad y API key.
 
-> Nota: el SDK `openai` se añadió a `pyproject.toml` antes de aprobar este diseño (fue un error de proceso).
-> Si se elige la opción B de la decisión 1, se elimina con `uv remove openai`.
+> Nota: el SDK `openai` se añadió a `pyproject.toml` antes de aprobar este diseño (fue un error de proceso). Después se aprobó la opción A, así que se mantiene.
 
 ## Problema
 

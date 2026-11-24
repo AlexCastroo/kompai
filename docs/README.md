@@ -3,6 +3,8 @@
 Esta carpeta explica **qué** construimos, **por qué** y **cómo funciona**.
 El objetivo es poder entender (y explicar) cada pieza del proyecto, no solo que funcione.
 
+> **¿Retomando el trabajo?** Lee primero [ESTADO.md](ESTADO.md): dónde lo dejamos y próximos pasos.
+
 ## Cómo leerla
 
 1. Empieza por [forma-de-trabajar.md](forma-de-trabajar.md): el ciclo que seguimos en cada hito.

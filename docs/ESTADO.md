@@ -1,6 +1,6 @@
 # Estado del proyecto (para retomar)
 
-**Última actualización:** 2026-11-24 (noche) · Hito 4 cerrado
+**Última actualización:** 2026-11-25 · Hito 5 construido en la rama `hito-5-historial` (sin fusionar en `main`)
 
 ## Dónde estamos
 
@@ -10,22 +10,36 @@
 | 2. Webhook de WhatsApp con eco | ✅ Hecho |
 | 3. Respuestas con OpenAI | ✅ Hecho |
 | 4. Agent loop + herramientas de tareas | ✅ Hecho (verificado con `ask_ai` y por WhatsApp) |
-| 5. Historial de conversación (memoria a corto plazo) | 🔨 [Diseño aprobado](hitos/05-historial.md): 10 mensajes, 6 h, solo texto, candado por usuaria. Siguiente: plan y construcción |
+| 5. Historial de conversación (memoria a corto plazo) | 🔨 Código hecho (Tareas 1-4 del [plan](superpowers/plans/2026-11-25-hito-5-historial.md), 56 tests en verde). ⏳ **Falta: revisión de código, prueba real y cierre** |
+| Fase 4. Persistencia (PostgreSQL) | 🔜 Siguiente tras el Hito 5 (tareas + historial + candado entre procesos) |
 
-Kompai ya **guarda, consulta y completa tareas** de verdad (en memoria: se pierden al reiniciar el servidor).
-Detalle y resultados reales: [hitos/04-agent-loop.md](hitos/04-agent-loop.md).
+⚠️ **Se trabaja en la rama `hito-5-historial`.** Comprobar con `git branch` antes de arrancar el servidor.
+
+Kompai ya **guarda tareas** y ahora **recuerda los mensajes recientes**: máx. 10, reinicio tras 6 h sin escribir, solo texto, y un candado por usuaria para los mensajes seguidos.
+Todo en memoria: se pierde al reiniciar el servidor (se arregla en la Fase 4).
+Diseño y decisiones: [hitos/05-historial.md](hitos/05-historial.md).
 
 ## Próximos pasos (en orden)
 
-1. **Repasar las [preguntas de comprobación del Hito 4](hitos/04-agent-loop.md#preguntas-de-comprobación-para-después-del-hito)** (5 preguntas): comprobar que se entiende antes de seguir.
-2. **Diseñar el Hito 5:** historial de conversación ("¿y a qué hora era?"). Qué entra en el contexto, cuánto cuesta y cuándo recortar. Lectura previa: [contexto y memoria](conceptos/contexto-y-memoria.md).
-3. Opcional, más adelante: Hito 6 (observar y evaluar al agente) → Fase 4 (PostgreSQL).
+1. **Revisión de código de la rama.** Se lanzó una revisión independiente al final de la sesión del 25/11; si no llegó el resultado, **repetirla** (comparar `main` con `hito-5-historial`) y arreglar lo importante con un test primero.
+2. **Prueba real (Tarea 5 del plan)**, en la rama `hito-5-historial`:
+   ```powershell
+   uv run python -m scripts.ask_ai      # modo conversación
+   #  "Mañana a las 12 voy a la cooperativa"  →  "¿y a qué hora era?"
+   #     esperado en el log: Historial mensajes=2 tope=no (y, a ser posible, tools=-)
+   #  "Apúntame ir al médico"  →  Kompai pregunta cuándo  →  "el jueves a las 10"
+   ```
+   Después por WhatsApp (`uv run fastapi dev` + `simulate_message`), y dos `simulate_message` casi a la vez (dos terminales): el 2º debe empezar cuando termine el 1º.
+   Anotar `tokens_in` con historial (antes ~540 sin historial).
+3. **Cerrar el Hito 5:** diario del hito con los resultados reales, flujo del mensaje (candado + historial), README/ESTADO, preguntas de comprobación, y **fusionar la rama en `main`**.
+4. **Fase 4: PostgreSQL** para tareas e historial (decidido el 25/11: antes que el Hito 6).
+5. Ideas apuntadas: resumen de contexto (Hito 5b, solo si el log muestra `tope=sí` a menudo) · índice de herramientas (a partir de ~15) · mover la fecha/hora al final del prompt (prompt caching).
 
 ## Para repasar antes de seguir
 
-- [Agent loop y herramientas](conceptos/agent-loop-y-herramientas.md): el concepto central del Hito 4.
-- Código, por orden de lectura: `app/ai/tools.py` → `app/ai/agent.py` → `app/ai/prompts.py`.
-- Probar el agente en conversación desde la terminal: `uv run python -m scripts.ask_ai`.
+- [Contexto y memoria](conceptos/contexto-y-memoria.md) y [concurrencia y candados](conceptos/concurrencia-y-candados.md): los conceptos del Hito 5.
+- [Resumen de contexto](conceptos/resumen-de-contexto.md): la alternativa que dejamos para más adelante.
+- Código, por orden de lectura: `app/infrastructure/conversation_store.py` → `app/application/user_locks.py` → `app/application/handle_message.py` → `app/ai/agent.py`.
 
 ## Cosas pendientes fuera del código
 

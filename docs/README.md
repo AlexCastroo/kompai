@@ -31,6 +31,7 @@ El objetivo es poder entender (y explicar) cada pieza del proyecto, no solo que 
 | [Túnel (ngrok)](conceptos/tunel-ngrok.md) | Cómo Meta llega a un servidor que corre en tu PC |
 | [Tests y dobles](conceptos/tests-y-dobles.md) | Probar el código sin llamar a servicios reales |
 | [Modelos de lenguaje (LLM)](conceptos/modelos-de-lenguaje.md) | Qué es y cómo se usa un modelo como los de OpenAI |
+| [Tareas programadas](conceptos/tareas-programadas.md) | Cómo Kompai actúa a una hora concreta (resumen de las 8:00) — *Fase 5* |
 
 ## Otras carpetas
 

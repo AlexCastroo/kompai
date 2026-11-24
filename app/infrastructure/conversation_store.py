@@ -1,5 +1,5 @@
 import logging
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from app.domain.conversation import ChatMessage, Role
 
@@ -31,7 +31,9 @@ class InMemoryConversationStore:
     def recent(self, user_id: str, now: datetime) -> list[ChatMessage]:
         """Mensajes recientes en orden cronológico (una copia)."""
         messages = self._messages.get(user_id, [])
-        if messages and now - messages[-1].at > self._idle:
+        # Restamos en UTC: con la misma zona horaria, Python resta la hora del reloj
+        # e ignora el cambio de horario de verano (el hueco saldría 1 h mal esa noche).
+        if messages and now.astimezone(UTC) - messages[-1].at.astimezone(UTC) > self._idle:
             del self._messages[user_id]
             logger.info("Historial reiniciado por inactividad")
             return []

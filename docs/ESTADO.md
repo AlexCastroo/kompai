@@ -10,7 +10,7 @@
 | 2. Webhook de WhatsApp con eco | ✅ Hecho |
 | 3. Respuestas con OpenAI | ✅ Hecho |
 | 4. Agent loop + herramientas de tareas | ✅ Hecho (verificado con `ask_ai` y por WhatsApp) |
-| 5. Historial de conversación (memoria a corto plazo) | 🔨 Código hecho (Tareas 1-4 del [plan](superpowers/plans/2026-11-25-hito-5-historial.md), 56 tests en verde). ⏳ **Falta: revisión de código, prueba real y cierre** |
+| 5. Historial de conversación (memoria a corto plazo) | 🔨 Código hecho y revisado (Tareas 1-4 del [plan](superpowers/plans/2026-11-25-hito-5-historial.md), 61 tests en verde). ⏳ **Falta: prueba real y cierre** |
 | Fase 4. Persistencia (PostgreSQL) | 🔜 Siguiente tras el Hito 5 (tareas + historial + candado entre procesos) |
 
 ⚠️ **Se trabaja en la rama `hito-5-historial`.** Comprobar con `git branch` antes de arrancar el servidor.
@@ -21,7 +21,10 @@ Diseño y decisiones: [hitos/05-historial.md](hitos/05-historial.md).
 
 ## Próximos pasos (en orden)
 
-1. **Revisión de código de la rama.** Se lanzó una revisión independiente al final de la sesión del 25/11; si no llegó el resultado, **repetirla** (comparar `main` con `hito-5-historial`) y arreglar lo importante con un test primero.
+1. ✅ **Revisión de código** hecha (25/11): 0 problemas graves. Arreglados 2 (configuración con 0 o negativos; hueco de 6 h con el cambio de hora). Pendientes, para el cierre:
+   - Corregir en el diseño el log (`descartados=` ya no existe) y el nombre `conversations`.
+   - En la ficha de candados, aclarar "en el orden en que llegan al servidor".
+   - Decidir: si falla el envío por WhatsApp, el historial guarda una respuesta que no llegó.
 2. **Prueba real (Tarea 5 del plan)**, en la rama `hito-5-historial`:
    ```powershell
    uv run python -m scripts.ask_ai      # modo conversación

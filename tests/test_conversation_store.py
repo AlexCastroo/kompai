@@ -81,3 +81,13 @@ def test_recent_returns_a_copy():
     store.recent(ANA, at(9, 1)).clear()
 
     assert len(store.recent(ANA, at(9, 1))) == 1
+
+
+def test_idle_gap_uses_real_time_across_daylight_saving_change():
+    # 25/10/2026, 3:00 → 2:00: cambio al horario de invierno (se "repite" una hora).
+    # De 00:00 (verano, UTC+2) a 05:30 (invierno, UTC+1) pasan 6 h 30 REALES,
+    # aunque el reloj solo marque 5 h 30. Debe empezar una conversación nueva.
+    store = make()
+    store.add(ANA, "user", "Hola", datetime(2026, 10, 25, 0, 0, tzinfo=MADRID))
+
+    assert store.recent(ANA, datetime(2026, 10, 25, 5, 30, tzinfo=MADRID)) == []

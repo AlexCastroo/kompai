@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -45,9 +45,10 @@ class Settings(BaseSettings):
 
     # --- Historial de conversación (memoria a corto plazo, Hito 5) ---
     # Cuántos mensajes recientes se envían al modelo. Cada uno se paga en cada vuelta.
-    history_max_messages: int = 10
+    # ge=1: con 0 el recorte no recortaría nada (historial sin tope, coste sin límite).
+    history_max_messages: int = Field(default=10, ge=1)
     # Horas sin escribir tras las que la conversación empieza de cero.
-    history_idle_hours: float = 6.0
+    history_idle_hours: float = Field(default=6.0, gt=0)
 
 
 @lru_cache

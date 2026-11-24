@@ -8,15 +8,16 @@ Uso:
     uv run python -m scripts.ask_ai                                # modo conversación
     uv run python -m scripts.ask_ai --show-prompt "Hola"           # ver el system prompt
 
-En modo conversación, las tareas se mantienen mientras el script esté abierto
-(el almacén está en memoria). Recuerda: el agente NO recuerda los mensajes
-anteriores (eso llega en el Hito 5); solo las tareas guardadas con herramientas.
+En modo conversación, las tareas y el historial se mantienen mientras el script
+esté abierto (los almacenes están en memoria). El agente ve los mensajes recientes
+de la sesión (memoria a corto plazo, Hito 5): máx. HISTORY_MAX_MESSAGES y reinicio
+tras HISTORY_IDLE_HOURS sin escribir, igual que en el servidor.
 """
 
 import argparse
 import asyncio
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from openai import AsyncOpenAI
@@ -24,6 +25,7 @@ from openai import AsyncOpenAI
 from app.ai.agent import Agent
 from app.ai.prompts import build_instructions
 from app.config import get_settings
+from app.infrastructure.conversation_store import InMemoryConversationStore
 from app.infrastructure.task_store import InMemoryTaskStore
 
 LOCAL_USER = "terminal"  # user_id para las pruebas desde la terminal
@@ -38,6 +40,10 @@ async def main(text: str | None, show_prompt: bool) -> None:
         print()
 
     store = InMemoryTaskStore()
+    conversations = InMemoryConversationStore(
+        max_messages=settings.history_max_messages,
+        idle=timedelta(hours=settings.history_idle_hours),
+    )
     async with AsyncOpenAI(
         api_key=settings.openai_api_key.get_secret_value(),
         timeout=settings.openai_timeout_seconds,
@@ -46,6 +52,7 @@ async def main(text: str | None, show_prompt: bool) -> None:
         agent = Agent(
             client=client,
             store=store,
+            conversations=conversations,
             model=settings.openai_model,
             timezone=settings.timezone,
             max_output_tokens=settings.openai_max_output_tokens,
@@ -61,6 +68,8 @@ async def main(text: str | None, show_prompt: bool) -> None:
                 mark = "x" if t.done else " "
                 when = " ".join(filter(None, [str(t.due_date or ""), str(t.due_time or "")[:5]]))
                 print(f"  [{mark}] #{t.id} {t.title}" + (f" ({when})" if when else ""))
+            history = conversations.recent(LOCAL_USER, datetime.now(ZoneInfo(settings.timezone)))
+            print(f"[historial: {len(history)} mensaje(s)]")
             print()
 
         if text:

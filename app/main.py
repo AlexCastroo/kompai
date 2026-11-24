@@ -1,12 +1,15 @@
 import logging
 from contextlib import asynccontextmanager
+from datetime import timedelta
 
 import httpx
 from fastapi import FastAPI
 from openai import AsyncOpenAI
 
 from app.api import health, whatsapp_webhook
+from app.application.user_locks import UserLocks
 from app.config import get_settings
+from app.infrastructure.conversation_store import InMemoryConversationStore
 from app.infrastructure.task_store import InMemoryTaskStore
 
 settings = get_settings()
@@ -37,6 +40,13 @@ async def lifespan(app: FastAPI):
         # ⚠️ Tareas en memoria (Hito 4): se pierden al reiniciar el servidor.
         # En la Fase 4 se sustituirá por PostgreSQL.
         app.state.task_store = InMemoryTaskStore()
+        # ⚠️ Historial en memoria (Hito 5): también se pierde al reiniciar.
+        app.state.conversations = InMemoryConversationStore(
+            max_messages=settings.history_max_messages,
+            idle=timedelta(hours=settings.history_idle_hours),
+        )
+        # Un candado por usuaria, compartido por todas las peticiones.
+        app.state.user_locks = UserLocks()
         yield
 
 

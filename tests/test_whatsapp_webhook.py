@@ -5,8 +5,9 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api.whatsapp_webhook import get_agent, get_whatsapp_client
+from app.api.whatsapp_webhook import get_agent, get_user_locks, get_whatsapp_client
 from app.application.handle_message import NON_TEXT_MESSAGE
+from app.application.user_locks import UserLocks
 from app.main import app
 
 URL = "/webhook/whatsapp"
@@ -35,6 +36,8 @@ def fake_client():
     fake = FakeWhatsAppClient()
     app.dependency_overrides[get_whatsapp_client] = lambda: fake
     app.dependency_overrides[get_agent] = lambda: FakeResponder()
+    # TestClient sin "with" no ejecuta el lifespan: app.state.user_locks no existe.
+    app.dependency_overrides[get_user_locks] = lambda: UserLocks()
     yield fake
     app.dependency_overrides.clear()
 

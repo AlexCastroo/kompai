@@ -43,6 +43,12 @@ class Settings(BaseSettings):
     # Zona horaria de la usuaria: se usa para decirle al modelo la fecha y hora.
     timezone: str = "Europe/Madrid"
 
+    # --- Historial de conversación (memoria a corto plazo, Hito 5) ---
+    # Cuántos mensajes recientes se envían al modelo. Cada uno se paga en cada vuelta.
+    history_max_messages: int = 10
+    # Horas sin escribir tras las que la conversación empieza de cero.
+    history_idle_hours: float = 6.0
+
 
 @lru_cache
 def get_settings() -> Settings:

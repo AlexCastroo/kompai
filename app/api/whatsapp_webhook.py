@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from app.ai.agent import Agent
 from app.application.handle_message import IncomingMessage, handle_message
+from app.application.user_locks import UserLocks
 from app.config import Settings, get_settings
 from app.infrastructure.whatsapp_client import WhatsAppClient
 
@@ -69,11 +70,18 @@ def get_agent(request: Request, settings: SettingsDep) -> Agent:
     return Agent(
         client=request.app.state.openai,  # creado en el lifespan de main.py
         store=request.app.state.task_store,  # uno para toda la app (main.py)
+        conversations=request.app.state.conversations,  # historial, también compartido
         model=settings.openai_model,
         timezone=settings.timezone,
         max_output_tokens=settings.openai_max_output_tokens,
         reasoning_effort=settings.openai_reasoning_effort,
     )
+
+
+def get_user_locks(request: Request) -> UserLocks:
+    # Tiene que ser el MISMO para todas las peticiones (creado en el lifespan):
+    # un candado nuevo por petición no protegería nada.
+    return request.app.state.user_locks
 
 
 def is_valid_signature(body: bytes, signature_header: str | None, app_secret: str) -> bool:
@@ -113,6 +121,7 @@ async def receive(
     settings: SettingsDep,
     whatsapp: Annotated[WhatsAppClient, Depends(get_whatsapp_client)],
     agent: Annotated[Agent, Depends(get_agent)],
+    locks: Annotated[UserLocks, Depends(get_user_locks)],
 ) -> dict[str, str]:
     """Recibe eventos de WhatsApp: mensajes nuevos y avisos de estado."""
     # Necesitamos el cuerpo crudo (bytes exactos) para validar la firma;
@@ -143,6 +152,6 @@ async def receive(
                     text=msg.text.body if msg.text else None,
                 )
                 # Meta espera un 200 rápido: la respuesta se envía después.
-                background_tasks.add_task(handle_message, incoming, whatsapp, agent)
+                background_tasks.add_task(handle_message, incoming, whatsapp, agent, locks)
 
     return {"status": "ok"}

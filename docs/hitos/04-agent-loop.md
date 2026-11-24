@@ -1,6 +1,6 @@
 # Hito 4: Agent loop + herramientas de tareas
 
-**Estado:** 🔨 Diseño aprobado (2026-11-24) · en construcción
+**Estado:** ✅ Hecho (2026-11-24) · verificado con OpenAI real y por WhatsApp
 
 Decisiones aprobadas: tareas **en memoria** (PostgreSQL en la Fase 4) · 3 herramientas (`create_task`, `get_tasks`, `complete_task`) con título, fecha, hora y notas · historial de la conversación en un Hito 5 aparte.
 
@@ -103,7 +103,7 @@ Se quita "no puedes guardar tareas" y se añade:
 | `app/infrastructure/task_store.py` | Crear | `InMemoryTaskStore`: `add`, `list`, `complete`, separado por `user_id` |
 | `app/ai/tools.py` | Crear | Definición de las 3 herramientas (JSON Schema), validación con Pydantic y ejecución contra el store |
 | `app/ai/agent.py` | Crear | `Agent.reply(user_id, text)`: el bucle |
-| `app/ai/responder.py` | Modificar o sustituir | El system prompt y la fecha pasan a usarse desde el agente |
+| `app/ai/responder.py` | Sustituido (borrado) | Su papel lo hacen ahora `agent.py` (el bucle) y `prompts.py` (system prompt y fecha) |
 | `app/application/handle_message.py` | Modificar | `responder.reply(text)` → `agent.reply(user_id, text)` |
 | `app/api/whatsapp_webhook.py` | Modificar (mínimo) | Inyectar el agente; el store vive en `app.state` (uno para toda la app) |
 | `app/main.py` | Modificar | Crear el `InMemoryTaskStore` en el `lifespan` |
@@ -179,6 +179,29 @@ El modelo **encadenó herramientas él solo** (buscar el id → completar) solo 
 - **Latencia:** 2 o 3 vueltas ≈ 2-5 s. Sigue siendo razonable gracias a que respondemos en segundo plano.
 - `store=False` + reenviar el razonamiento cifrado (`include=["reasoning.encrypted_content"]`) **funciona**: la vuelta 2 acepta los elementos reenviados.
 
-### Pendiente
+### Verificación por WhatsApp
 
-- Prueba por WhatsApp (`simulate_message` con el servidor reiniciado).
+Con el servidor reiniciado y `simulate_message`, en mensajes **separados** (cada uno es una petición distinta al webhook):
+
+1. "Mañana a las 12 tengo que ir a la cooperativa y llevar 4 garrafas de lejía" → `create_task`
+2. "¿Qué tengo mañana?" → `get_tasks` → la lista
+3. "Ya llevé la lejía" → `get_tasks` + `complete_task`
+
+Las respuestas llegaron al móvil. Las tareas sobreviven **entre mensajes** porque el almacén vive en `app.state` (uno para toda la app), no dentro de cada petición.
+
+### Qué cambió respecto al Hito 3
+
+| Antes | Ahora |
+|-------|-------|
+| `OpenAIResponder` (`app/ai/responder.py`): 1 llamada a OpenAI → texto | `Agent` (`app/ai/agent.py`): bucle de hasta 5 vueltas con herramientas |
+| `responder.reply(text)` | `responder.reply(user_id, text)`: el remitente decide **de quién** son las tareas |
+| `get_responder` en el webhook | `get_agent`, que recibe además el `task_store` |
+| Log `OpenAI model=… tokens_in=…` | Log `Agente vuelta=N … tools=[…]` + `Herramienta X ok=True/False` |
+
+En `handle_message` el **contrato** se sigue llamando `Responder`: no sabe si detrás hay un agente o una sola llamada.
+
+### Limitaciones conocidas (a propósito)
+
+- Las tareas se pierden al reiniciar el servidor → Fase 4 (PostgreSQL).
+- Sin historial: "¿y a qué hora era?" no funciona, porque cada mensaje empieza de cero → Hito 5.
+- Kompai no puede avisar más tarde → Fase 5.

@@ -3,11 +3,15 @@
 ## Qué es
 
 Cuando llega un mensaje de texto, Kompai envía a OpenAI las **instrucciones** (quién es Kompai y qué fecha es) junto con el **mensaje de la usuaria**, y recibe el texto generado.
-Todo ocurre en `app/ai/responder.py`.
+La llamada está en `app/ai/agent.py` y las instrucciones en `app/ai/prompts.py`.
 
 ```
-webhook  →  handle_message  →  responder.reply("Hola")  →  OpenAI (Responses API)
+webhook  →  handle_message  →  agent.reply(user_id, "Hola")  →  OpenAI (Responses API)
 ```
+
+> **Desde el Hito 4** esta llamada se repite dentro de un **bucle** (el agente pide herramientas, Python las ejecuta y se vuelve a llamar).
+> Esta ficha explica **una** llamada; el bucle está en [agent loop y herramientas](agent-loop-y-herramientas.md).
+> (En el Hito 3 todo esto vivía en `app/ai/responder.py`, que ya no existe.)
 
 ## 1. El cliente se crea una sola vez, al arrancar (`app/main.py`)
 
@@ -32,9 +36,10 @@ async with (
 ## 2. Se inyecta en cada mensaje (`app/api/whatsapp_webhook.py`)
 
 ```python
-def get_responder(request, settings) -> OpenAIResponder:
-    return OpenAIResponder(
+def get_agent(request, settings) -> Agent:
+    return Agent(
         client=request.app.state.openai,      # el cliente compartido
+        store=request.app.state.task_store,   # el almacén de tareas (uno para toda la app)
         model=settings.openai_model,          # "gpt-5.4-mini"
         timezone=settings.timezone,           # "Europe/Madrid"
         max_output_tokens=settings.openai_max_output_tokens,
@@ -42,9 +47,9 @@ def get_responder(request, settings) -> OpenAIResponder:
     )
 ```
 
-Toda la configuración sale del `.env`. En los tests, `get_responder` se sustituye por un `FakeResponder` (ver [inyección de dependencias](inyeccion-de-dependencias.md)).
+Toda la configuración sale del `.env`. En los tests, `get_agent` se sustituye por un responder falso (ver [inyección de dependencias](inyeccion-de-dependencias.md)).
 
-## 3. Las instrucciones, con la fecha (`app/ai/responder.py`)
+## 3. Las instrucciones, con la fecha (`app/ai/prompts.py`)
 
 ```python
 def build_instructions(moment: datetime) -> str:
@@ -62,19 +67,25 @@ Se generan **en cada llamada**, porque la hora cambia y el modelo no sabe qué d
 ```python
 response = await self._client.responses.create(
     model=self._model,
-    instructions=build_instructions(self._now(self._tz)),
-    input=text,
+    instructions=instructions,                # build_instructions(ahora), una vez por mensaje
+    input=conversation,                       # lista: mensaje + lo de vueltas anteriores
+    tools=TOOL_DEFINITIONS,                   # create_task, get_tasks, complete_task
     max_output_tokens=self._max_output_tokens,
     reasoning={"effort": self._reasoning_effort},
     store=False,
+    include=["reasoning.encrypted_content"],  # para reenviar el razonamiento en la vuelta siguiente
 )
 ```
+
+(En el Hito 3 `input` era solo el texto y no había `tools` ni `include`.)
 
 | Parámetro | Para qué |
 |-----------|----------|
 | `model` | Qué modelo responde. Cambiarlo = editar `.env` |
 | `instructions` | El *system prompt*: personalidad y reglas. Pesa más que el mensaje de la usuaria |
-| `input` | El mensaje de la usuaria. Ahora es solo el último; en la Fase 4 será el historial |
+| `input` | La conversación de **esta** petición: el mensaje de la usuaria y, en cada vuelta, lo que pidió el modelo y los resultados. Los mensajes anteriores llegarán en el Hito 5 (historial) |
+| `tools` | Las herramientas que el modelo puede pedir. **Viajan en cada llamada** (~400 tokens extra) |
+| `include` | Pide el razonamiento cifrado para reenviarlo, ya que con `store=False` OpenAI no lo guarda |
 | `max_output_tokens` | Tope de longitud y coste. En `gpt-5.x` **incluye los tokens de razonamiento** |
 | `reasoning.effort` | Cuánto "piensa" el modelo antes de responder. `low` = más rápido y más barato |
 | `store=False` | Que OpenAI no guarde la respuesta en su plataforma (privacidad) |
@@ -114,29 +125,31 @@ Respuesta de OpenAI (simplificada):
 }
 ```
 
-- `output` es una **lista**: primero el razonamiento interno y después el mensaje. En el Hito 4 aparecerán aquí también las **peticiones de herramientas** (`function_call`).
+- `output` es una **lista**: primero el razonamiento interno y después el mensaje **o** las **peticiones de herramientas** (`function_call`). Si hay `function_call`, el agente las ejecuta y hace otra vuelta.
 - `response.output_text` es un atajo del SDK que junta los textos del mensaje.
 - `usage`: los tokens consumidos, que es lo que se paga.
 
 ## 6. Qué hacemos con la respuesta
 
 ```python
-logger.info("OpenAI model=%s status=%s tokens_in=%s tokens_out=%s time=%.1fs", ...)
+logger.info("Agente vuelta=%d model=%s status=%s tokens_in=%s tokens_out=%s time=%.1fs tools=%s", ...)
 
-answer = (response.output_text or "").strip()
-if not answer:
-    raise EmptyResponseError(...)
-return answer
+if not tool_calls:                      # sin herramientas → respuesta final
+    answer = (response.output_text or "").strip()
+    if not answer:
+        raise EmptyResponseError(...)
+    return answer
+# con herramientas → ejecutarlas y otra vuelta (ver agent loop)
 ```
 
-- **Log**: modelo, estado, tokens y tiempo, para controlar coste y velocidad. **Nunca el texto.**
+- **Log** por vuelta: modelo, estado, tokens, tiempo y herramientas pedidas, para controlar coste y velocidad. **Nunca el texto ni los argumentos.**
 - **Respuesta vacía → error**: si el razonamiento agota los tokens, `status="incomplete"` y no hay texto. Es mejor enviar la disculpa que un mensaje vacío.
 
 ## 7. Qué pasa si algo falla (`app/application/handle_message.py`)
 
 ```python
 try:
-    reply = await responder.reply(message.text)
+    reply = await responder.reply(message.sender, message.text)
 except Exception:
     logger.exception("La IA falló al procesar el mensaje %s", message.message_id)
     reply = APOLOGY_MESSAGE
@@ -147,6 +160,7 @@ except Exception:
 | Fallo de red, 429 temporal, 5xx | El SDK reintenta 2 veces |
 | Sigue fallando / sin saldo / clave inválida / timeout | `handle_message` lo registra → la usuaria recibe la disculpa |
 | Respuesta vacía | `EmptyResponseError` → disculpa |
+| Más de 5 vueltas pidiendo herramientas | `TooManyTurnsError` → disculpa |
 
 ## Errores típicos
 

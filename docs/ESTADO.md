@@ -1,6 +1,6 @@
 # Estado del proyecto (para retomar)
 
-**Última actualización:** 2026-11-24 (noche) · último commit del Hito 4: `040df58`
+**Última actualización:** 2026-11-24 (noche) · Hito 4 cerrado
 
 ## Dónde estamos
 
@@ -9,24 +9,17 @@
 | 1. Esqueleto del backend | ✅ Hecho |
 | 2. Webhook de WhatsApp con eco | ✅ Hecho |
 | 3. Respuestas con OpenAI | ✅ Hecho |
-| 4. Agent loop + herramientas de tareas | 🔨 Construido y verificado con OpenAI real (`ask_ai`). ⏳ **Falta la prueba por WhatsApp y cerrar el hito** |
-| 5. Historial de conversación (memoria a corto plazo) | 🔜 Siguiente |
+| 4. Agent loop + herramientas de tareas | ✅ Hecho (verificado con `ask_ai` y por WhatsApp) |
+| 5. Historial de conversación (memoria a corto plazo) | 🔜 Siguiente: diseño |
 
 Kompai ya **guarda, consulta y completa tareas** de verdad (en memoria: se pierden al reiniciar el servidor).
 Detalle y resultados reales: [hitos/04-agent-loop.md](hitos/04-agent-loop.md).
 
 ## Próximos pasos (en orden)
 
-1. **Prueba del Hito 4 por WhatsApp:**
-   ```powershell
-   uv run fastapi dev        # (re)arrancar: el código cambió mucho
-   uv run python -m scripts.simulate_message 34674154366 "Mañana a las 12 tengo que ir a la cooperativa y llevar 4 garrafas de lejía"
-   uv run python -m scripts.simulate_message 34674154366 "¿Qué tengo mañana?"
-   ```
-   En el log: `Agente vuelta=1 ... tools=['create_task']`. Las tareas viven mientras el servidor esté encendido.
-2. **Cerrar el Hito 4:** documentar el resultado, actualizar el [flujo](flujos/mensaje-whatsapp.md) con el bucle del agente y repasar las preguntas de comprobación del hito.
-3. **Diseñar el Hito 5:** historial de conversación ("¿y a qué hora era?"). Qué entra en el contexto, cuánto cuesta y cuándo recortar. Lectura previa: [contexto y memoria](conceptos/contexto-y-memoria.md).
-4. Opcional, más adelante: Hito 6 (observar y evaluar al agente) → Fase 4 (PostgreSQL).
+1. **Repasar las [preguntas de comprobación del Hito 4](hitos/04-agent-loop.md#preguntas-de-comprobación-para-después-del-hito)** (5 preguntas): comprobar que se entiende antes de seguir.
+2. **Diseñar el Hito 5:** historial de conversación ("¿y a qué hora era?"). Qué entra en el contexto, cuánto cuesta y cuándo recortar. Lectura previa: [contexto y memoria](conceptos/contexto-y-memoria.md).
+3. Opcional, más adelante: Hito 6 (observar y evaluar al agente) → Fase 4 (PostgreSQL).
 
 ## Para repasar antes de seguir
 

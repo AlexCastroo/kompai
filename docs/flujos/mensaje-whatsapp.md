@@ -1,15 +1,19 @@
 # Flujo: de tu mensaje a la respuesta en WhatsApp
 
-Estado: **Hito 3** (respuestas con OpenAI). Se actualizará en cada hito.
+Estado: **Hito 4** (agent loop + herramientas de tareas). Se actualizará en cada hito.
 
 Este documento sigue **un mensaje concreto** por todo el sistema, con los datos que viajan en cada paso y el código que lo hace.
-Ejemplo real (24/11/2026, 20:27):
+Así se ve en el log un mensaje que crea una tarea (Hito 4):
 
 ```
-2026-11-24 20:27:06,946 INFO app.api.whatsapp_webhook: Mensaje recibido id=wamid.SIMULATED.1795548426 type=text
- ▕  127.0.0.1:65367 - "POST /webhook/whatsapp HTTP/1.1" 200
-2026-11-24 20:27:09,762 INFO app.ai.responder: OpenAI model=gpt-5.4-mini status=completed tokens_in=133 tokens_out=100 time=2.8s
+INFO app.api.whatsapp_webhook: Mensaje recibido id=wamid.SIMULATED.… type=text
+ ▕  127.0.0.1:… - "POST /webhook/whatsapp HTTP/1.1" 200
+INFO app.ai.agent: Agente vuelta=1 model=gpt-5.4-mini status=completed tokens_in=… tokens_out=… time=…s tools=['create_task']
+INFO app.ai.agent: Herramienta create_task ok=True
+INFO app.ai.agent: Agente vuelta=2 model=gpt-5.4-mini status=completed tokens_in=… tokens_out=… time=…s tools=-
 ```
+
+(En el Hito 3 había una sola línea: `app.ai.responder: OpenAI model=… tokens_in=133 tokens_out=100 time=2.8s`.)
 
 ---
 
@@ -28,8 +32,9 @@ Ejemplo real (24/11/2026, 20:27):
       │                               │                                     └──────┬───────────────▲────────┘
       │                               │                              ⑦ reply()     │               │ ⑧ texto
       │                               │                                     ┌──────▼───────────────┴────────┐
-      │                               │                                     │ OpenAIResponder  ai/responder │ ◄──► OpenAI
-      │                               │                                     └───────────────────────────────┘     (2,8 s)
+      │                               │                                     │ Agent (bucle)  ai/agent.py    │ ◄──► OpenAI (1-5 vueltas)
+      │                               │                                     │   └─ herramientas ai/tools.py │ ◄──► TaskStore (memoria)
+      │                               │                                     └───────────────────────────────┘     (2-5 s)
       │                               │  ⑨ POST /v25.0/{phone_id}/messages  ┌───────────────────────────────┐
       │                               └──────────────────────────────────── │ WhatsAppClient                │
       │        ⑩ entrega              │                                     │ infrastructure/whatsapp_client│
@@ -45,9 +50,10 @@ Ejemplo real (24/11/2026, 20:27):
 `uv run fastapi dev` → `app/main.py`
 
 1. `get_settings()` lee el `.env` y valida los tipos. Si falta una variable obligatoria, la app **no arranca**.
-2. `lifespan` crea **dos clientes compartidos** y los guarda en `app.state`:
+2. `lifespan` crea **dos clientes compartidos y el almacén de tareas**, y los guarda en `app.state`:
    - `app.state.http`: un `httpx.AsyncClient` para hablar con Meta.
    - `app.state.openai`: un `AsyncOpenAI`, con un timeout de 30 s y 2 reintentos.
+   - `app.state.task_store`: un `InMemoryTaskStore`. **Uno para toda la app**: por eso las tareas sobreviven entre mensajes (pero no al reiniciar).
 3. Registra las rutas: `/health` y `/webhook/whatsapp`.
 
 En el log aparece `Application startup complete`.
@@ -97,9 +103,9 @@ X-Hub-Signature-256: sha256=9f2c...e1          ← HMAC del cuerpo con el App Se
 | 3d | Recorre `entry → changes → messages`. Los avisos de estado (`statuses`) no traen `messages` y se ignoran | — |
 | 3e | Traduce a **nuestro formato**: `IncomingMessage(message_id, sender, type, text)` | — |
 | 3f | Log: `Mensaje recibido id=... type=text` (**sin el texto**, por privacidad) | — |
-| 3g | `background_tasks.add_task(handle_message, incoming, whatsapp, responder)` | — |
+| 3g | `background_tasks.add_task(handle_message, incoming, whatsapp, agent)` | — |
 
-FastAPI inyecta `whatsapp` (con `get_whatsapp_client`) y `responder` (con `get_responder`) usando los clientes compartidos del paso 0.
+FastAPI inyecta `whatsapp` (con `get_whatsapp_client`) y `agent` (con `get_agent`) usando los clientes compartidos y el almacén del paso 0.
 
 ---
 
@@ -122,53 +128,58 @@ Ver [tareas en segundo plano](../conceptos/tareas-segundo-plano.md).
 ```
 ¿type == "text" y hay texto?
    ├─ no  → reply = "Por ahora solo entiendo mensajes de texto."
-   └─ sí  → reply = await responder.reply(texto)       ← paso ⑦
+   └─ sí  → reply = await responder.reply(remitente, texto)       ← paso ⑦
               └─ si lanza cualquier error → log + reply = "Lo siento, ahora mismo no puedo responder…"
 ```
 
 `handle_message` **no sabe** que existen OpenAI ni WhatsApp: solo usa `responder.reply()` y `sender.send_text()` (ver [inyección de dependencias](../conceptos/inyeccion-de-dependencias.md)).
+El `responder` que recibe es el `Agent`. El remitente se pasa como `user_id`: así las herramientas solo tocan las tareas de quien escribe.
 
 ---
 
-## ⑦ — La llamada a OpenAI
+## ⑦ — El agent loop
 
-`app/ai/responder.py` → `OpenAIResponder.reply()`
+`app/ai/agent.py` → `Agent.reply(user_id, texto)`
 
-1. **Construye las instrucciones** con la fecha de Madrid: `build_instructions(ahora)`.
-2. **Llama a la Responses API** con el cliente compartido:
+Ejemplo: "Mañana a las 12 tengo que ir a la cooperativa".
+
+1. **Construye las instrucciones** con la fecha de Madrid: `build_instructions(ahora)` (`app/ai/prompts.py`).
+2. **Vuelta 1:** llama a la Responses API con el mensaje **y las definiciones de las herramientas**:
 
 ```http
 POST https://api.openai.com/v1/responses
-Authorization: Bearer sk-proj-...
 
 {
   "model": "gpt-5.4-mini",
-  "instructions": "Eres Kompai, un asistente personal que ayuda a organizar la vida cotidiana.\nHablas en español, con un tono cercano y amable, y tuteas.\n...\nHoy es martes 24 de noviembre de 2026, hora 20:27 (Europe/Madrid).\n...",
-  "input": "Hola, ¿qué puedes hacer?",
-  "max_output_tokens": 1000,
-  "reasoning": { "effort": "low" },
-  "store": false
+  "instructions": "Eres Kompai... Hoy es martes 24 de noviembre de 2026...",
+  "input": [ { "role": "user", "content": "Mañana a las 12 tengo que ir a la cooperativa" } ],
+  "tools": [ create_task, get_tasks, complete_task ],
+  "store": false,
+  "include": ["reasoning.encrypted_content"],
+  ...
 }
 ```
 
-3. **OpenAI piensa y genera** (2,8 s en el ejemplo). Devuelve:
+   El modelo **no responde con texto**, sino que pide una herramienta:
 
 ```json
-{
-  "status": "completed",
-  "output": [
-    { "type": "reasoning", ... },
-    { "type": "message", "content": [{ "type": "output_text", "text": "¡Hola! Puedo ayudarte a..." }] }
-  ],
-  "usage": { "input_tokens": 133, "output_tokens": 100 }
-}
+{ "type": "function_call", "name": "create_task", "call_id": "call_abc",
+  "arguments": "{\"title\": \"Ir a la cooperativa\", \"due_date\": \"2026-11-25\", \"due_time\": \"12:00\", \"notes\": null}" }
 ```
 
-4. **Log** de coste y rendimiento (sin el contenido):
-   `OpenAI model=gpt-5.4-mini status=completed tokens_in=133 tokens_out=100 time=2.8s`
-5. Si el texto está vacío → `EmptyResponseError` → disculpa.
+3. **Python ejecuta la herramienta** (`app/ai/tools.py` → `execute_tool`): valida los argumentos con Pydantic y llama a `store.add(user_id, …)`. El `user_id` lo pone Python, nunca el modelo.
+   Log: `Herramienta create_task ok=True`.
+4. **Vuelta 2:** reenvía todo (mensaje + razonamiento cifrado + `function_call`) y añade el resultado, unido por `call_id`:
 
-Detalle completo: [llamada a la API de OpenAI](../conceptos/llamada-api-openai.md).
+```json
+{ "type": "function_call_output", "call_id": "call_abc", "output": "{\"ok\": true, \"task\": {...}}" }
+```
+
+   Ahora el modelo responde con texto: "Apuntado ✅ Mañana a las 12: ir a la cooperativa".
+5. **Sin herramientas pedidas → respuesta final.** Si el texto está vacío → `EmptyResponseError`. Si se superan 5 vueltas → `TooManyTurnsError`. En los dos casos, `handle_message` envía la disculpa.
+
+Cada vuelta deja una línea `Agente vuelta=N … tools=[…]` en el log (sin el contenido).
+Detalle: [agent loop y herramientas](../conceptos/agent-loop-y-herramientas.md) · [llamada a la API de OpenAI](../conceptos/llamada-api-openai.md).
 
 ---
 
@@ -192,7 +203,7 @@ Authorization: Bearer EAA...                   ← WHATSAPP_ACCESS_TOKEN
 - Si Meta responde con error (token caducado, número no permitido…) → log `WhatsApp API error <código>: <detalle>`.
   Como estamos en segundo plano, el error no se le puede devolver a nadie: queda en el log.
 
-No hay una línea de log cuando el envío va bien. **Que no aparezca ningún `ERROR` después de la línea de OpenAI significa que Meta aceptó el mensaje.**
+No hay una línea de log cuando el envío va bien. **Que no aparezca ningún `ERROR` después de la última línea `Agente vuelta=…` significa que Meta aceptó el mensaje.**
 
 ---
 
@@ -204,7 +215,9 @@ Después, Meta envía avisos de estado (`sent`, `delivered`, `read`, o `failed`)
 
 ---
 
-## Línea de tiempo del ejemplo real
+## Línea de tiempo de un ejemplo real (Hito 3, una sola llamada)
+
+Con el agente, el paso ⑦ son 1-3 vueltas (≈ 2-5 s en total). El resto no cambia.
 
 | Hora | Paso | Evento |
 |------|------|--------|
@@ -239,6 +252,9 @@ Recorre los pasos con el log del servidor:
 | `firma inválida` / 403 | ③ | App Secret incorrecto (¿el App ID en su lugar?) |
 | `Mensaje recibido` pero nada más | ⑤-⑦ no ejecutados | ¿Servidor con el código antiguo? **Reiniciar** |
 | `La IA falló…` + traza | ⑦ | Leer la traza: `insufficient credits`, clave inválida, timeout… La usuaria recibe la disculpa |
-| `OpenAI … status=completed` y ningún error | ⑨ aceptado | Problema de entrega (⑩): ventana de 24 h, chat equivocado. Escribir al número desde el móvil y repetir |
+| `Agente vuelta=… tools=-` y ningún error | ⑨ aceptado | Problema de entrega (⑩): ventana de 24 h, chat equivocado. Escribir al número desde el móvil y repetir |
+| `Herramienta … ok=False` | ⑦ | La herramienta rechazó los datos (fecha inválida, tarea inexistente). El modelo recibe el error y debería explicarlo o corregirlo |
+| `TooManyTurnsError` en la traza | ⑦ | El modelo pidió herramientas más de 5 vueltas seguidas. La usuaria recibe la disculpa |
+| Dice "apuntado" pero `tools=-` en todas las vueltas | ⑦ | El modelo ha fingido: revisar el system prompt (`app/ai/prompts.py`) |
 | `WhatsApp API error 401` | ⑨ | Token de WhatsApp caducado (24 h): generar otro y reiniciar |
 | `WhatsApp API error … 131030` | ⑨ | El número no está en la lista de destinatarios permitidos |

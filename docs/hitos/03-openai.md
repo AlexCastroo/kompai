@@ -1,6 +1,6 @@
 # Hito 3: Respuestas con OpenAI
 
-**Estado:** ✅ Funcionando de punta a punta (2026-11-24) · ⏳ pendiente: ajuste del system prompt
+**Estado:** ✅ Hecho (2026-11-24)
 
 Decisiones aprobadas:
 - SDK oficial `openai` + Responses API.
@@ -136,7 +136,7 @@ Todo lo de la tabla de archivos, más:
 | `429 You have no credits remaining` | Cuenta de OpenAI sin saldo (listar modelos es gratis; generar, no) | Cargar saldo |
 | El log de peticiones HTTP no se silenciaba | El SDK de `openai` usa el logger `httpx2`, no `httpx` | Silenciar ambos en `main.py` |
 | `simulate_message` respondía 200, pero no llegaba nada al móvil | El servidor seguía ejecutando el código antiguo | Reiniciar el servidor |
-| El modelo dijo **"Apuntado en el chat"** sin guardar nada | El system prompt era ambiguo y el modelo pequeño lo interpretó a su manera | ⏳ Pendiente: endurecer la regla del prompt (propuesta abajo) |
+| El modelo dijo **"Apuntado en el chat"** sin guardar nada | El system prompt era ambiguo y el modelo pequeño lo interpretó a su manera | ✅ Regla endurecida. Ahora: "Vale 🙂 Mañana: ir a la cooperativa… ¿te lo dejo en nota para la agenda o una alarma?". Ya no finge guardar, aunque no siempre dice explícitamente que no puede |
 | Diagnóstico confuso: `getaddrinfo failed` | Era el entorno aislado del asistente (sin red en segundo plano), **no** un fallo de Kompai | Se descartó; el log del servidor real es la fuente de verdad |
 
 ### Lección: el system prompt no es una garantía
@@ -145,7 +145,7 @@ Ante "Mañana tengo que ir a la cooperativa a las 12…", el modelo respondió *
 Una usuaria entendería que Kompai se lo recordará. El modelo **entendió perfectamente** la petición (día, hora, lugar, material), pero no tiene manos ni memoria.
 Eso llegará con las herramientas (Hito 4) y la base de datos (Fase 4).
 
-Propuesta pendiente de aprobación para el prompt:
+Regla aplicada en el prompt (aprobada):
 
 ```
 Todavía NO puedes guardar tareas, recordatorios ni datos, y NO puedes enviar

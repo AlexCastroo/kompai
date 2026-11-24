@@ -43,6 +43,13 @@ def test_instructions_include_spanish_date_and_time():
     assert "Europe/Madrid" in instructions
 
 
+def test_instructions_forbid_pretending_to_save():
+    # El modelo dijo "Apuntado en el chat" sin guardar nada: la regla debe ser explícita.
+    instructions = build_instructions(datetime(2026, 11, 24, 9, 5, tzinfo=MADRID))
+
+    assert "Nunca digas ni insinúes que has apuntado" in instructions
+
+
 @pytest.mark.anyio
 async def test_reply_sends_expected_request_to_openai():
     fake = FakeResponses(output_text="Hola, soy Kompai")

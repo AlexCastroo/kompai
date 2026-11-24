@@ -18,7 +18,7 @@ El objetivo es poder entender (y explicar) cada pieza del proyecto, no solo que 
 |---|------|--------|
 | 1 | [Esqueleto del backend](hitos/01-esqueleto-backend.md) | ✅ Hecho |
 | 2 | [Webhook de WhatsApp con eco](hitos/02-webhook-whatsapp.md) | ✅ Hecho |
-| 3 | [Respuestas con OpenAI](hitos/03-openai.md) | ✅ Funciona · ajuste de prompt pendiente |
+| 3 | [Respuestas con OpenAI](hitos/03-openai.md) | ✅ Hecho |
 
 ## Conceptos
 

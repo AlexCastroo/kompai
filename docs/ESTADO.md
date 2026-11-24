@@ -10,7 +10,7 @@
 | 2. Webhook de WhatsApp con eco | ✅ Hecho |
 | 3. Respuestas con OpenAI | ✅ Hecho |
 | 4. Agent loop + herramientas de tareas | ✅ Hecho (verificado con `ask_ai` y por WhatsApp) |
-| 5. Historial de conversación (memoria a corto plazo) | 🔜 Siguiente: diseño |
+| 5. Historial de conversación (memoria a corto plazo) | 🔨 [Diseño aprobado](hitos/05-historial.md): 10 mensajes, 6 h, solo texto, candado por usuaria. Siguiente: plan y construcción |
 
 Kompai ya **guarda, consulta y completa tareas** de verdad (en memoria: se pierden al reiniciar el servidor).
 Detalle y resultados reales: [hitos/04-agent-loop.md](hitos/04-agent-loop.md).

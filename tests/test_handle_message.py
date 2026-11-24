@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 
 from app.application.handle_message import (
@@ -6,6 +8,7 @@ from app.application.handle_message import (
     IncomingMessage,
     handle_message,
 )
+from app.application.user_locks import UserLocks
 
 
 class FakeSender:
@@ -42,7 +45,7 @@ def text_message(text: str = "Hola") -> IncomingMessage:
 async def test_text_message_is_answered_by_the_ai():
     sender, responder = FakeSender(), FakeResponder(answer="¡Hola! ¿En qué te ayudo?")
 
-    await handle_message(text_message("Hola"), sender, responder)
+    await handle_message(text_message("Hola"), sender, responder, UserLocks())
 
     # El agente recibe QUIÉN escribe (para sus herramientas) y QUÉ escribe.
     assert responder.received == [("34600111222", "Hola")]
@@ -53,7 +56,7 @@ async def test_text_message_is_answered_by_the_ai():
 async def test_ai_failure_sends_apology():
     sender, responder = FakeSender(), FakeResponder(fail=True)
 
-    await handle_message(text_message(), sender, responder)
+    await handle_message(text_message(), sender, responder, UserLocks())
 
     assert sender.sent == [("34600111222", APOLOGY_MESSAGE)]
 
@@ -63,7 +66,7 @@ async def test_non_text_message_does_not_call_the_ai():
     sender, responder = FakeSender(), FakeResponder()
     audio = IncomingMessage(message_id="wamid.2", sender="34600111222", type="audio")
 
-    await handle_message(audio, sender, responder)
+    await handle_message(audio, sender, responder, UserLocks())
 
     assert responder.received == []
     assert sender.sent == [("34600111222", NON_TEXT_MESSAGE)]
@@ -72,6 +75,66 @@ async def test_non_text_message_does_not_call_the_ai():
 @pytest.mark.anyio
 async def test_send_failure_is_logged_not_raised(caplog):
     # Se ejecuta en segundo plano: una excepción aquí no tendría a quién llegar.
-    await handle_message(text_message(), FakeSender(fail=True), FakeResponder())
+    await handle_message(text_message(), FakeSender(fail=True), FakeResponder(), UserLocks())
 
     assert "No se pudo responder" in caplog.text
+
+
+# --- Mensajes seguidos (Hito 5): un candado por usuaria ---
+
+
+class SlowResponder:
+    """Tarda un poco y apunta cuándo empieza y termina cada mensaje."""
+
+    def __init__(self, fail_on: str | None = None):
+        self.events: list[str] = []
+        self.fail_on = fail_on
+
+    async def reply(self, user_id: str, text: str) -> str:
+        self.events.append(f"empieza {text}")
+        await asyncio.sleep(0.01)  # aquí, sin candado, el otro mensaje se colaría
+        self.events.append(f"termina {text}")
+        if text == self.fail_on:
+            raise RuntimeError("OpenAI caído")
+        return f"R: {text}"
+
+
+def msg(text: str, sender: str = "34600111222") -> IncomingMessage:
+    return IncomingMessage(message_id=f"wamid.{text}", sender=sender, type="text", text=text)
+
+
+@pytest.mark.anyio
+async def test_same_user_messages_are_processed_one_after_another():
+    sender, responder, locks = FakeSender(), SlowResponder(), UserLocks()
+
+    await asyncio.gather(
+        handle_message(msg("uno"), sender, responder, locks),
+        handle_message(msg("dos"), sender, responder, locks),
+    )
+
+    assert responder.events == ["empieza uno", "termina uno", "empieza dos", "termina dos"]
+    assert [body for _, body in sender.sent] == ["R: uno", "R: dos"]
+
+
+@pytest.mark.anyio
+async def test_different_users_do_not_wait_for_each_other():
+    sender, responder, locks = FakeSender(), SlowResponder(), UserLocks()
+
+    await asyncio.gather(
+        handle_message(msg("ana", "34600000001"), sender, responder, locks),
+        handle_message(msg("bea", "34600000002"), sender, responder, locks),
+    )
+
+    assert responder.events[:2] == ["empieza ana", "empieza bea"]
+
+
+@pytest.mark.anyio
+async def test_failure_releases_the_lock_for_the_next_message():
+    sender, responder, locks = FakeSender(), SlowResponder(fail_on="uno"), UserLocks()
+
+    await asyncio.gather(
+        handle_message(msg("uno"), sender, responder, locks),
+        handle_message(msg("dos"), sender, responder, locks),
+    )
+
+    assert [body for _, body in sender.sent] == [APOLOGY_MESSAGE, "R: dos"]

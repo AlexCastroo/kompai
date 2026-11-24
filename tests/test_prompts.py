@@ -28,3 +28,11 @@ def test_instructions_only_allow_confirming_after_tool_success():
     instructions = build_instructions(NOW)
 
     assert "Solo di que algo está apuntado o completado si la herramienta respondió ok" in instructions
+
+
+def test_instructions_say_it_sees_recent_messages():
+    # Hito 5: ya hay historial, así que el prompt no puede decir lo contrario.
+    instructions = build_instructions(NOW)
+
+    assert "No recuerdas los mensajes anteriores" not in instructions
+    assert "Ves los mensajes recientes de la conversación" in instructions

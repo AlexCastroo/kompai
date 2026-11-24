@@ -14,6 +14,7 @@ from openai import AsyncOpenAI
 
 from app.ai.prompts import build_instructions
 from app.ai.tools import TOOL_DEFINITIONS, execute_tool
+from app.infrastructure.conversation_store import InMemoryConversationStore
 from app.infrastructure.task_store import InMemoryTaskStore
 
 logger = logging.getLogger(__name__)
@@ -28,13 +29,17 @@ class TooManyTurnsError(Exception):
 
 
 class Agent:
-    """Asistente con herramientas. Cada llamada a reply() es independiente:
-    todavía no hay historial de conversación (Hito 5)."""
+    """Asistente con herramientas y con memoria a corto plazo.
+
+    En cada reply() se envían los mensajes recientes de la conversación
+    (solo texto) y, si hay respuesta final, se guarda el nuevo intercambio.
+    """
 
     def __init__(
         self,
         client: AsyncOpenAI,
         store: InMemoryTaskStore,
+        conversations: InMemoryConversationStore,
         model: str,
         timezone: str,
         max_output_tokens: int,
@@ -44,6 +49,7 @@ class Agent:
     ):
         self._client = client
         self._store = store
+        self._conversations = conversations
         self._model = model
         self._tz = ZoneInfo(timezone)
         self._max_output_tokens = max_output_tokens
@@ -52,10 +58,23 @@ class Agent:
         self._now = now  # inyectable para que los tests usen una fecha fija
 
     async def reply(self, user_id: str, text: str) -> str:
-        instructions = build_instructions(self._now(self._tz))
-        # "input" es la conversación de ESTA petición. Empieza con el mensaje de la
-        # usuaria y en cada vuelta crece con lo que pidió el modelo y los resultados.
-        conversation: list[dict] = [{"role": "user", "content": text}]
+        now = self._now(self._tz)  # una sola vez: instrucciones, historial y al guardar
+        instructions = build_instructions(now)
+
+        # Memoria a corto plazo: los mensajes recientes (solo texto), ya recortados
+        # por el almacén (tope de mensajes y reinicio por inactividad).
+        history = self._conversations.recent(user_id, now)
+        # Medimos sin registrar contenido: ¿cuánto historial entra y se llega al tope?
+        logger.info(
+            "Historial mensajes=%d tope=%s",
+            len(history),
+            "sí" if len(history) >= self._conversations.max_messages else "no",
+        )
+
+        # "input" = historial + mensaje nuevo. En cada vuelta crece con lo que pidió
+        # el modelo y los resultados de las herramientas (eso NO se guarda después).
+        conversation: list[dict] = [{"role": m.role, "content": m.text} for m in history]
+        conversation.append({"role": "user", "content": text})
 
         for turn in range(1, self._max_turns + 1):
             started = time.perf_counter()
@@ -92,6 +111,10 @@ class Agent:
                 answer = (response.output_text or "").strip()
                 if not answer:
                     raise EmptyResponseError(f"Respuesta vacía (status={response.status})")
+                # Solo llegamos aquí si todo fue bien: se guardan los dos a la vez,
+                # así el historial nunca queda a medias ni contiene disculpas.
+                self._conversations.add(user_id, "user", text, now)
+                self._conversations.add(user_id, "assistant", answer, now)
                 return answer
 
             # 1. Reenviamos TODO lo que generó el modelo en esta vuelta

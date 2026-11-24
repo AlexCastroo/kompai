@@ -7,6 +7,7 @@ from openai import AsyncOpenAI
 
 from app.api import health, whatsapp_webhook
 from app.config import get_settings
+from app.infrastructure.task_store import InMemoryTaskStore
 
 settings = get_settings()
 logging.basicConfig(
@@ -33,6 +34,9 @@ async def lifespan(app: FastAPI):
     ):
         app.state.http = http
         app.state.openai = openai_client
+        # ⚠️ Tareas en memoria (Hito 4): se pierden al reiniciar el servidor.
+        # En la Fase 4 se sustituirá por PostgreSQL.
+        app.state.task_store = InMemoryTaskStore()
         yield
 
 

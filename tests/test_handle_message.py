@@ -25,10 +25,10 @@ class FakeResponder:
     def __init__(self, answer: str = "Respuesta de la IA", fail: bool = False):
         self.answer = answer
         self.fail = fail
-        self.received: list[str] = []
+        self.received: list[tuple[str, str]] = []
 
-    async def reply(self, text: str) -> str:
-        self.received.append(text)
+    async def reply(self, user_id: str, text: str) -> str:
+        self.received.append((user_id, text))
         if self.fail:
             raise RuntimeError("OpenAI caído")
         return self.answer
@@ -44,7 +44,8 @@ async def test_text_message_is_answered_by_the_ai():
 
     await handle_message(text_message("Hola"), sender, responder)
 
-    assert responder.received == ["Hola"]
+    # El agente recibe QUIÉN escribe (para sus herramientas) y QUÉ escribe.
+    assert responder.received == [("34600111222", "Hola")]
     assert sender.sent == [("34600111222", "¡Hola! ¿En qué te ayudo?")]
 
 

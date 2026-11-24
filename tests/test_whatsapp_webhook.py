@@ -5,7 +5,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api.whatsapp_webhook import get_responder, get_whatsapp_client
+from app.api.whatsapp_webhook import get_agent, get_whatsapp_client
 from app.application.handle_message import NON_TEXT_MESSAGE
 from app.main import app
 
@@ -26,7 +26,7 @@ class FakeWhatsAppClient:
 class FakeResponder:
     """Sustituye a OpenAI: responde siempre con un texto fijo."""
 
-    async def reply(self, text: str) -> str:
+    async def reply(self, user_id: str, text: str) -> str:
         return f"IA: {text}"
 
 
@@ -34,7 +34,7 @@ class FakeResponder:
 def fake_client():
     fake = FakeWhatsAppClient()
     app.dependency_overrides[get_whatsapp_client] = lambda: fake
-    app.dependency_overrides[get_responder] = lambda: FakeResponder()
+    app.dependency_overrides[get_agent] = lambda: FakeResponder()
     yield fake
     app.dependency_overrides.clear()
 

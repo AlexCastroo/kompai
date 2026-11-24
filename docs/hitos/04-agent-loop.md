@@ -1,6 +1,8 @@
 # Hito 4: Agent loop + herramientas de tareas
 
-**Estado:** 📝 Diseño pendiente de aprobación
+**Estado:** 🔨 Diseño aprobado (2026-11-24) · en construcción
+
+Decisiones aprobadas: tareas **en memoria** (PostgreSQL en la Fase 4) · 3 herramientas (`create_task`, `get_tasks`, `complete_task`) con título, fecha, hora y notas · historial de la conversación en un Hito 5 aparte.
 
 ## Problema
 
@@ -132,3 +134,51 @@ Se quita "no puedes guardar tareas" y se añade:
 3. ¿Qué pasa si el modelo envía `due_date="el finde"`?
 4. ¿Por qué hay un límite de vueltas?
 5. Si reinicias el servidor, ¿qué pasa con las tareas? ¿Qué habrá que cambiar en la Fase 4?
+
+---
+
+## Lo que pasó realmente (diario)
+
+### Construido (de abajo arriba, siempre con el test primero)
+
+| Paso | Archivos | Tests |
+|------|----------|-------|
+| 1. Tarea y almacén | `app/domain/tasks.py`, `app/infrastructure/task_store.py` | `test_task_store.py` (7) |
+| 2. Herramientas | `app/ai/tools.py`: definiciones, validación Pydantic, registro, `execute_tool` | `test_tools.py` (10) |
+| 3. Agent loop | `app/ai/agent.py`, `app/ai/prompts.py` (system prompt separado) | `test_agent.py` (6, con un OpenAI falso con guion), `test_prompts.py` (3) |
+| 4. Conexión | `handle_message` pasa `user_id`; `get_agent` en el webhook; el store en el `lifespan` | Tests existentes adaptados |
+
+- `app/ai/responder.py` se **sustituyó** por `agent.py` + `prompts.py`.
+- `scripts/ask_ai.py` usa el agente y tiene **modo conversación** (las tareas se mantienen durante la sesión).
+- Total: **40 tests** en verde.
+
+### Verificación con OpenAI real (`ask_ai`)
+
+**"Mañana tengo que limpiar el baño, ir a Correos y comprar comida"**
+```
+vuelta=1 tokens_in=547 tokens_out=165 time=4.3s tools=['create_task', 'create_task', 'create_task']
+vuelta=2 tokens_in=892 tokens_out=15  time=0.7s tools=-
+KOMPAI: Listo, te lo he apuntado para mañana 😊      ← verdad: 3 tareas con fecha 2026-11-25
+```
+
+**Sesión: crear → consultar → completar**
+```
+"Mañana a las 12 … cooperativa … y también ir a Correos"   → 2 × create_task (una con hora 12:00)
+"¿Qué tengo mañana?"                                        → get_tasks → las lista
+"Ya fui a Correos"   → vuelta 1: get_tasks (buscar el id)
+                       vuelta 2: complete_task(2)
+                       vuelta 3: "Perfecto, ya la he marcado como hecha 👍"
+```
+
+El modelo **encadenó herramientas él solo** (buscar el id → completar) solo a partir de las descripciones.
+
+### Observaciones
+
+- **Coste del contexto:** un mensaje sin herramientas pasaba de ~150 tokens de entrada (Hito 3) a ~540, porque **las definiciones de herramientas viajan en cada llamada**.
+  Y cada vuelta reenvía todo lo anterior (547 → 892). Es el precio de las herramientas; ver [contexto y memoria](../conceptos/contexto-y-memoria.md).
+- **Latencia:** 2 o 3 vueltas ≈ 2-5 s. Sigue siendo razonable gracias a que respondemos en segundo plano.
+- `store=False` + reenviar el razonamiento cifrado (`include=["reasoning.encrypted_content"]`) **funciona**: la vuelta 2 acepta los elementos reenviados.
+
+### Pendiente
+
+- Prueba por WhatsApp (`simulate_message` con el servidor reiniciado).

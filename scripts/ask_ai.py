@@ -1,10 +1,16 @@
-"""Hace una llamada real a OpenAI con el mismo código que usa Kompai, sin WhatsApp.
+"""Habla con el agente de Kompai desde la terminal, sin WhatsApp.
 
-Sirve para probar el modelo, el system prompt y ver tokens y tiempo.
+Usa el mismo Agent y las mismas herramientas que el servidor. Los logs muestran
+cada vuelta del bucle y las herramientas que pide el modelo.
 
 Uso:
-    uv run python -m scripts.ask_ai "Hola, ¿qué día es hoy?"
-    uv run python -m scripts.ask_ai --show-prompt "Hola"   # muestra también las instrucciones
+    uv run python -m scripts.ask_ai "Hola, ¿qué día es hoy?"       # un solo mensaje
+    uv run python -m scripts.ask_ai                                # modo conversación
+    uv run python -m scripts.ask_ai --show-prompt "Hola"           # ver el system prompt
+
+En modo conversación, las tareas se mantienen mientras el script esté abierto
+(el almacén está en memoria). Recuerda: el agente NO recuerda los mensajes
+anteriores (eso llega en el Hito 5); solo las tareas guardadas con herramientas.
 """
 
 import argparse
@@ -15,44 +21,67 @@ from zoneinfo import ZoneInfo
 
 from openai import AsyncOpenAI
 
-from app.ai.responder import OpenAIResponder, build_instructions
+from app.ai.agent import Agent
+from app.ai.prompts import build_instructions
 from app.config import get_settings
+from app.infrastructure.task_store import InMemoryTaskStore
+
+LOCAL_USER = "terminal"  # user_id para las pruebas desde la terminal
 
 
-async def main(text: str, show_prompt: bool) -> None:
+async def main(text: str | None, show_prompt: bool) -> None:
     settings = get_settings()
 
     if show_prompt:
-        now = datetime.now(ZoneInfo(settings.timezone))
         print("=== SYSTEM PROMPT ===")
-        print(build_instructions(now))
+        print(build_instructions(datetime.now(ZoneInfo(settings.timezone))))
         print()
 
-    # Mismo cliente y mismo responder que usa el servidor.
+    store = InMemoryTaskStore()
     async with AsyncOpenAI(
         api_key=settings.openai_api_key.get_secret_value(),
         timeout=settings.openai_timeout_seconds,
         max_retries=2,
     ) as client:
-        responder = OpenAIResponder(
+        agent = Agent(
             client=client,
+            store=store,
             model=settings.openai_model,
             timezone=settings.timezone,
             max_output_tokens=settings.openai_max_output_tokens,
             reasoning_effort=settings.openai_reasoning_effort,
         )
-        print(f"=== TÚ ===\n{text}\n")
-        answer = await responder.reply(text)
-        print(f"=== KOMPAI ({settings.openai_model}) ===\n{answer}\n")
+
+        async def ask(message: str) -> None:
+            answer = await agent.reply(LOCAL_USER, message)
+            print(f"\nKOMPAI: {answer}\n")
+            pending = store.list(LOCAL_USER, include_done=True)
+            print(f"[almacén: {len(pending)} tarea(s)]")
+            for t in pending:
+                mark = "x" if t.done else " "
+                when = " ".join(filter(None, [str(t.due_date or ""), str(t.due_time or "")[:5]]))
+                print(f"  [{mark}] #{t.id} {t.title}" + (f" ({when})" if when else ""))
+            print()
+
+        if text:
+            await ask(text)
+            return
+
+        print("Modo conversación. Escribe 'salir' para terminar.\n")
+        while True:
+            message = input("TÚ: ").strip()
+            if message.lower() in {"salir", "exit", "quit"}:
+                break
+            if message:
+                await ask(message)
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Prueba una llamada real a OpenAI.")
-    parser.add_argument("text", help="Mensaje a enviar")
+    parser = argparse.ArgumentParser(description="Habla con el agente de Kompai.")
+    parser.add_argument("text", nargs="?", help="Mensaje (si se omite: modo conversación)")
     parser.add_argument("--show-prompt", action="store_true", help="Mostrar el system prompt")
     args = parser.parse_args()
 
-    # Muestra la línea de log del responder (modelo, tokens, tiempo).
     logging.basicConfig(level=logging.INFO, format="LOG: %(message)s")
     for noisy in ("httpx", "httpx2"):
         logging.getLogger(noisy).setLevel(logging.WARNING)

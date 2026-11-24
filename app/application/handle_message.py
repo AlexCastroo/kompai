@@ -25,9 +25,12 @@ class MessageSender(Protocol):
 
 
 class Responder(Protocol):
-    """Lo único que este caso de uso necesita saber de la IA."""
+    """Lo único que este caso de uso necesita saber de la IA.
 
-    async def reply(self, text: str) -> str: ...
+    user_id: quién escribe (las herramientas solo tocan SUS datos).
+    """
+
+    async def reply(self, user_id: str, text: str) -> str: ...
 
 
 async def handle_message(
@@ -36,7 +39,7 @@ async def handle_message(
     """Decide qué responder a un mensaje entrante y lo envía."""
     if message.type == "text" and message.text:
         try:
-            reply = await responder.reply(message.text)
+            reply = await responder.reply(message.sender, message.text)
         except Exception:
             # La usuaria nunca se queda sin respuesta; el detalle va al log.
             logger.exception("La IA falló al procesar el mensaje %s", message.message_id)

@@ -81,7 +81,7 @@ async def test_plain_answer_needs_a_single_call():
     request = script.calls[0]
     assert request["model"] == "gpt-test"
     assert request["input"] == [{"role": "user", "content": "Hola"}]
-    assert {t["name"] for t in request["tools"]} == {"create_task", "get_tasks", "complete_task"}
+    assert {t["name"] for t in request["tools"]} == {"create_task", "get_tasks", "complete_task", "update_task"}
     assert request["store"] is False
     # Con store=False hay que pedir el razonamiento cifrado para poder reenviarlo.
     assert request["include"] == ["reasoning.encrypted_content"]

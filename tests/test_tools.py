@@ -13,10 +13,10 @@ def run(store, name, args, user_id=ANA):
     return execute_tool(name, json.dumps(args), user_id=user_id, store=store)
 
 
-def test_definitions_expose_the_three_tools_in_strict_mode():
+def test_definitions_expose_the_four_tools_in_strict_mode():
     names = {tool["name"] for tool in TOOL_DEFINITIONS}
 
-    assert names == {"create_task", "get_tasks", "complete_task"}
+    assert names == {"create_task", "get_tasks", "complete_task", "update_task"}
     assert all(tool["strict"] for tool in TOOL_DEFINITIONS)
 
 
@@ -119,3 +119,53 @@ def test_malformed_json_returns_error():
     result = execute_tool("create_task", "{no es json", user_id=ANA, store=InMemoryTaskStore())
 
     assert result["ok"] is False
+
+
+# --- update_task ---
+
+NO_CHANGES = {"title": None, "due_date": None, "due_time": None, "notes": None}
+
+
+def test_update_task_sets_date_and_time_keeping_the_rest():
+    store = InMemoryTaskStore()
+    task = store.add(ANA, "Ir al médico", notes="Llevar la tarjeta")
+
+    result = run(store, "update_task", {
+        **NO_CHANGES, "task_id": task.id, "due_date": "2026-11-26", "due_time": "10:00",
+    })
+
+    assert result["ok"] is True
+    assert result["task"]["due_date"] == "2026-11-26"
+    assert (task.title, task.due_time, task.notes) == ("Ir al médico", time(10, 0), "Llevar la tarjeta")
+
+
+def test_update_task_rejects_invalid_date():
+    store = InMemoryTaskStore()
+    task = store.add(ANA, "Ir al médico")
+
+    result = run(store, "update_task", {**NO_CHANGES, "task_id": task.id, "due_date": "el jueves"})
+
+    assert result["ok"] is False
+    assert "due_date" in result["error"]
+    assert task.due_date is None
+
+
+def test_update_task_of_another_user_fails():
+    store = InMemoryTaskStore()
+    task = store.add(LUIS, "Tarea de Luis")
+
+    result = run(store, "update_task", {**NO_CHANGES, "task_id": task.id, "title": "Cambiada"}, user_id=ANA)
+
+    assert result["ok"] is False
+    assert result["error"] == f"No existe ninguna tarea con id {task.id}"
+    assert task.title == "Tarea de Luis"
+
+
+def test_update_task_without_changes_fails():
+    store = InMemoryTaskStore()
+    task = store.add(ANA, "Ir al médico")
+
+    result = run(store, "update_task", {**NO_CHANGES, "task_id": task.id})
+
+    assert result["ok"] is False
+    assert result["error"] == "No hay nada que cambiar: indica al menos un campo"

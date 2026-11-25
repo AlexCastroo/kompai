@@ -65,3 +65,27 @@ def test_cannot_complete_another_users_task():
 
 def test_complete_unknown_task_returns_none():
     assert InMemoryTaskStore().complete(ANA, 999) is None
+
+
+def test_update_changes_only_the_given_fields():
+    # None = "no cambiar": el título y las notas se conservan.
+    store = InMemoryTaskStore()
+    task = store.add("ana", "Ir al médico", notes="Llevar la tarjeta")
+
+    updated = store.update("ana", task.id, due_date=date(2026, 11, 26), due_time=time(10, 0))
+
+    assert updated is task
+    assert (task.title, task.due_date, task.due_time, task.notes) == (
+        "Ir al médico", date(2026, 11, 26), time(10, 0), "Llevar la tarjeta")
+
+
+def test_cannot_update_another_users_task():
+    store = InMemoryTaskStore()
+    task = store.add("ana", "Ir al médico")
+
+    assert store.update("luis", task.id, title="Hackeada") is None
+    assert task.title == "Ir al médico"
+
+
+def test_update_unknown_task_returns_none():
+    assert InMemoryTaskStore().update("ana", 99, title="X") is None

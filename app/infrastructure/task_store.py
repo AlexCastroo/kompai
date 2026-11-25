@@ -51,6 +51,32 @@ class InMemoryTaskStore:
             key=lambda t: (t.due_date or date.max, t.due_time or time.max, t.id),
         )
 
+    def update(
+        self,
+        user_id: str,
+        task_id: int,
+        title: str | None = None,
+        due_date: date | None = None,
+        due_time: time | None = None,
+        notes: str | None = None,
+    ) -> Task | None:
+        """Cambia los campos indicados; None = no cambiar.
+
+        Devuelve None si la tarea no existe o es de otra usuaria.
+        """
+        task = self._tasks.get(task_id)
+        if task is None or task.user_id != user_id:
+            return None
+        if title is not None:
+            task.title = title
+        if due_date is not None:
+            task.due_date = due_date
+        if due_time is not None:
+            task.due_time = due_time
+        if notes is not None:
+            task.notes = notes
+        return task
+
     def complete(self, user_id: str, task_id: int) -> Task | None:
         """Marca la tarea como hecha. Devuelve None si no existe o es de otra usuaria."""
         task = self._tasks.get(task_id)

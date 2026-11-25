@@ -97,6 +97,41 @@ TOOL_DEFINITIONS: list[dict] = [
         },
         "strict": True,
     },
+    {
+        "type": "function",
+        "name": "update_task",
+        "description": (
+            "Cambia datos de una tarea que YA existe (por ejemplo, añadirle la fecha "
+            "o cambiar la hora). Úsala en vez de create_task cuando la usuaria se "
+            "refiere a una tarea ya apuntada. Necesita su id: consúltalo con get_tasks. "
+            "Envía null en los campos que no cambian."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "task_id": {"type": "integer", "description": "Id de la tarea"},
+                "title": {
+                    "type": ["string", "null"],
+                    "description": "Nuevo título, o null para no cambiarlo",
+                },
+                "due_date": {
+                    "type": ["string", "null"],
+                    "description": "Nueva fecha AAAA-MM-DD, o null para no cambiarla",
+                },
+                "due_time": {
+                    "type": ["string", "null"],
+                    "description": "Nueva hora HH:MM (24 h), o null para no cambiarla",
+                },
+                "notes": {
+                    "type": ["string", "null"],
+                    "description": "Nuevas notas, o null para no cambiarlas",
+                },
+            },
+            "required": ["task_id", "title", "due_date", "due_time", "notes"],
+            "additionalProperties": False,
+        },
+        "strict": True,
+    },
 ]
 
 
@@ -124,6 +159,17 @@ class GetTasksArgs(BaseModel):
 
 class CompleteTaskArgs(BaseModel):
     task_id: int
+
+
+class UpdateTaskArgs(BaseModel):
+    # null = "no cambiar" (así el modelo no puede borrar datos sin querer).
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    task_id: int
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    due_date: date | None = None
+    due_time: time | None = None
+    notes: str | None = Field(default=None, max_length=500)
 
 
 def task_to_dict(task: Task) -> dict:
@@ -160,11 +206,22 @@ def _complete_task(args: CompleteTaskArgs, user_id: str, store: InMemoryTaskStor
     return {"ok": True, "task": task_to_dict(task)}
 
 
+def _update_task(args: UpdateTaskArgs, user_id: str, store: InMemoryTaskStore) -> dict:
+    changes = args.model_dump(exclude={"task_id"}, exclude_none=True)
+    if not changes:
+        return {"ok": False, "error": "No hay nada que cambiar: indica al menos un campo"}
+    task = store.update(user_id, args.task_id, **changes)
+    if task is None:
+        return {"ok": False, "error": f"No existe ninguna tarea con id {args.task_id}"}
+    return {"ok": True, "task": task_to_dict(task)}
+
+
 # Registro: nombre → (modelo de validación, función). Solo se ejecuta lo que está aquí.
 _REGISTRY = {
     "create_task": (CreateTaskArgs, _create_task),
     "get_tasks": (GetTasksArgs, _get_tasks),
     "complete_task": (CompleteTaskArgs, _complete_task),
+    "update_task": (UpdateTaskArgs, _update_task),
 }
 
 

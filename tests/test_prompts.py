@@ -19,7 +19,7 @@ def test_instructions_include_spanish_date_and_time():
 def test_instructions_explain_how_to_use_the_tools():
     instructions = build_instructions(NOW)
 
-    for tool in ("create_task", "get_tasks", "complete_task"):
+    for tool in ("create_task", "get_tasks", "complete_task", "update_task"):
         assert tool in instructions
 
 
@@ -36,3 +36,10 @@ def test_instructions_say_it_sees_recent_messages():
 
     assert "No recuerdas los mensajes anteriores" not in instructions
     assert "Ves los mensajes recientes de la conversación" in instructions
+
+
+def test_instructions_say_to_update_instead_of_duplicating():
+    # Visto en la prueba real del Hito 5: "el jueves a las 10" creaba una 2ª tarea.
+    instructions = build_instructions(NOW)
+
+    assert "usa update_task; no crees otra" in instructions

@@ -148,6 +148,18 @@ Con esto sabremos si el tope se alcanza a menudo (y si hace falta el Hito 5b de 
 5. Mensajes seguidos: lanzar dos `simulate_message` casi a la vez → en el log se procesan uno detrás de otro y las respuestas llegan en orden.
 6. Comparar `tokens_in` con y sin historial (antes ~540).
 
+## Ampliación aprobada tras la prueba real: `update_task` (2026-11-25)
+
+**Problema visto en real:** "Apúntame ir al médico" creó la tarea sin fecha y "el jueves a las 10" creó **otra**. Con historial, Kompai entiende que es la misma tarea, pero solo podía crear.
+
+- **Herramienta `update_task`**: `task_id`, `title`, `due_date`, `due_time`, `notes`. **`null` = no cambiar** (opción A): el modelo envía solo lo que cambia y no puede borrar datos sin querer. No permite quitar una fecha (caso raro).
+- **Almacén:** `store.update(user_id, task_id, title=None, due_date=None, due_time=None, notes=None) -> Task | None` (None si no existe o es de otra usuaria).
+- **Validación:** igual que `create_task` (fecha real, título no vacío). Si no se cambia nada → error al modelo.
+- **System prompt:** "Si la usuaria añade o cambia datos de una tarea que ya existe, usa update_task; no crees otra."
+- El historial no guarda ids → el modelo hará `get_tasks` → `update_task` → texto (3 vueltas), como con `complete_task`.
+- **Coste:** una herramienta más ≈ +120 tokens por vuelta.
+- **Verificación:** "Apúntame ir al médico" → "el jueves a las 10" deja **una sola** tarea, con fecha y hora.
+
 ## Preguntas abiertas (resueltas)
 
 1. Si la IA falla, **no** se guarda ni el mensaje ni la disculpa (decisión 3) → aprobado.

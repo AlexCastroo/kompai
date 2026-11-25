@@ -1,6 +1,6 @@
 # Hito 5: Historial de conversación (memoria a corto plazo)
 
-**Estado:** ✅ Diseño aprobado (2026-11-25) · en construcción
+**Estado:** ✅ Hecho (2026-11-25) · verificado con OpenAI real y por WhatsApp
 
 Decisiones ya tomadas en la conversación: historial **nuestro, en memoria** (opción A) · máximo **10 mensajes** · conversación nueva tras **6 h sin escribir** · **solo texto** · **cola por usuaria** para mensajes seguidos · el resumen de lo antiguo **no entra** (ver más abajo).
 
@@ -79,6 +79,8 @@ La regla de inactividad mira el **hueco desde el último mensaje**, no la antig�
 
 ### 3. Cuándo se guarda
 
+> **Cambiado tras la prueba real:** se guarda cuando WhatsApp **acepta el envío** (`handle_message` → `Agent.remember`), no al tener la respuesta. Si el envío falla, no se guarda. Ver el diario.
+
 - **Solo si hay respuesta final.** Si la IA falla (error, respuesta vacía, demasiadas vueltas), no se guarda nada: ni el mensaje ni la disculpa. Así el modelo no ve disculpas en su historial.
 - Se guardan **los dos a la vez** (usuaria + Kompai), al final, para que el historial nunca quede a medias.
 - Los mensajes que no son texto ("Por ahora solo entiendo mensajes de texto") tampoco se guardan.
@@ -113,7 +115,9 @@ input = [
 ### 7. Log (para medir)
 
 Una línea por mensaje, **sin contenido ni número de teléfono**:
-`Historial mensajes=4 tope=no` · `Historial mensajes=10 tope=sí descartados=2` · `Historial reiniciado por inactividad`
+`Historial mensajes=4 tope=no` · `Historial mensajes=10 tope=sí` · `Historial reiniciado por inactividad`
+
+(En el diseño había también `descartados=N`; se quitó al construir: `tope=sí` basta para decidir si hace falta el resumen.)
 
 Con esto sabremos si el tope se alcanza a menudo (y si hace falta el Hito 5b de resumen).
 
@@ -125,7 +129,7 @@ Con esto sabremos si el tope se alcanza a menudo (y si hace falta el Hito 5b de 
 | `app/infrastructure/conversation_store.py` | Crear | `InMemoryConversationStore`: `recent(user_id, now)` (aplica 6 h y tope), `add(user_id, role, text, at)`. Separado por usuaria |
 | `app/application/user_locks.py` | Crear | `UserLocks.for_user(user_id)` → `asyncio.Lock` |
 | `app/application/handle_message.py` | Modificar | Recibe `locks`; candado alrededor de responder + enviar |
-| `app/ai/agent.py` | Modificar | Recibe `conversation_store` y los límites; carga el historial, lo pone en `input` y guarda al final |
+| `app/ai/agent.py` | Modificar | Recibe `conversations` (el almacén, que contiene los límites); carga el historial y lo pone en `input`. Guarda con `remember()` (ver decisión 3) |
 | `app/ai/prompts.py` | Modificar | Cambios del system prompt (decisión 6) |
 | `app/config.py` | Modificar | `history_max_messages: int = 10`, `history_idle_hours: float = 6` |
 | `app/main.py` | Modificar | Crear el `InMemoryConversationStore` y `UserLocks` en el `lifespan` |
@@ -178,4 +182,60 @@ Con esto sabremos si el tope se alcanza a menudo (y si hace falta el Hito 5b de 
 
 ## Lo que pasó realmente (diario)
 
-*(Se rellena durante la construcción.)*
+### Construido (de abajo arriba, siempre con el test primero)
+
+| Paso | Archivos | Tests |
+|------|----------|-------|
+| 1. Almacén del historial | `app/domain/conversation.py`, `app/infrastructure/conversation_store.py` | `test_conversation_store.py` (8) |
+| 2. Candado por usuaria | `app/application/user_locks.py`, `handle_message.py` | 3 nuevos en `test_handle_message.py` |
+| 3. El agente usa el historial | `app/ai/agent.py`, `app/ai/prompts.py` | 5 en `test_agent.py`, 1 en `test_prompts.py` |
+| 4. Conexión | `config.py`, `main.py`, webhook, `ask_ai.py` | fixture del webhook adaptado |
+| Revisión de código | hueco de 6 h en UTC; `HISTORY_*` validados (≥1 y >0) | `test_config.py` (4) + 1 de cambio de hora |
+| Guardar tras enviar | `Agent.remember()`; `handle_message` lo llama si Meta aceptó el envío | 4 en `test_handle_message.py`, 2 en `test_agent.py` |
+| `update_task` (ampliación) | `tools.py`, `task_store.py`, `prompts.py` | 8 |
+| Laboratorio de tokens | `scripts/token_lab.py` | — (herramienta de medida) |
+
+Total: **74 tests** en verde. Plan de construcción: [plan del Hito 5](../superpowers/plans/2026-11-25-hito-5-historial.md).
+
+### Verificación con OpenAI real y WhatsApp
+
+- **"¿y a qué hora era?"** tras apuntar la cooperativa → *"Era a las 12:00."* con `tools=-`: lo sacó del historial.
+- **Servidor real + WhatsApp:** 4 mensajes entregados en el móvil, en orden.
+- **Mensajes seguidos:** dos `simulate_message` llegaron con **7 ms** (y en otra prueba **18 ms**) de diferencia. El 2º esperó al 1º y empezó viendo ya su historial (`Historial mensajes=6`).
+- **`update_task`:** "Apúntame ir al médico" → "el jueves a las 10" → "mejor a las 11" → **una sola tarea**, actualizada (`get_tasks` → `update_task` → texto).
+
+### Medición de tokens (`scripts/token_lab.py`)
+
+El desglose se calcula con `responses.input_tokens.count` (cuenta sin generar respuesta, gratis) y cuadra con lo facturado (331 + 422 + 0 + 13 = 766).
+
+| Parte de cada vuelta | Tokens |
+|----------------------|--------|
+| Instrucciones (system prompt) | 331 |
+| Definiciones de las 4 herramientas | 422 (~105 cada una) |
+| Historial | 0 → ~180-260 al llegar al tope (mensaje 6) y **se estabiliza** |
+| Mensaje de la usuaria | 10-30 |
+| Cada herramienta usada (razonamiento + `function_call` + resultado) | ~100 en la vuelta siguiente |
+
+| Tipo de mensaje | Vueltas | Tokens de entrada |
+|-----------------|---------|-------------------|
+| Charla / pregunta respondida con el historial | 1 | ~950 |
+| Crear o consultar | 2 | ~2.000 |
+| Editar o completar (`get_tasks` → acción → texto) | 3 | ~3.300-3.700 |
+
+Flujo largo (16 mensajes): **31.334** tokens de entrada, ~2.000 por mensaje. **Caché: 0** en todas las llamadas (casi nunca pasamos de 1.024 tokens).
+
+**Conclusión:** el historial cuesta ~20 % de una vuelta; lo que multiplica el coste son **las vueltas** (cada una reenvía los ~750 fijos). Idea para reducirlas: tareas en el contexto (ver ideas).
+
+### Problemas y cómo se resolvieron
+
+1. **Respuestas no entregadas en el historial.** En la primera prueba el token de WhatsApp había caducado (`401`): nada llegó al móvil, pero el historial guardaba las respuestas como entregadas. → Ahora se guarda **después** de que Meta acepte el envío (`Agent.remember`; decisión 3 cambiada).
+2. **Tareas duplicadas.** "Apúntame ir al médico" + "el jueves a las 10" creaba dos tareas: con historial, Kompai entendía que era la misma, pero solo podía crear. → Herramienta `update_task` (ampliación aprobada).
+3. **Revisión de código** (independiente, 0 graves): con `HISTORY_MAX_MESSAGES=0` el recorte no recortaba (historial sin tope); y la noche del cambio de hora el hueco de 6 h salía 1 h mal (Python resta la hora del reloj si las dos fechas tienen la misma zona horaria). → Configuración validada y resta en UTC.
+4. **Tests que pasaban sin código.** 3 tests de `update_task` pasaban antes de implementarla porque "herramienta desconocida" también devuelve `ok: false`. → Se afinaron para comprobar el motivo exacto del error.
+5. **Proceso ajeno parado por error.** Durante una prueba, el asistente apagó el `fastapi dev` de la usuaria al liberar el puerto 8000 sin mirar de quién era. → Lección: comprobar el dueño de un proceso antes de pararlo.
+
+### Ideas para más adelante
+
+- **Tareas en el contexto** (propuesto como Hito 6): Python añade las tareas pendientes con su id al contexto → editar pasa de 3 a 2 vueltas y "¿qué tengo mañana?" de 2 a 1. Con muchas tareas, elegir cuáles (próximos 7 días; ahí podría encajar la búsqueda por significado). Medir con `token_lab` antes y después.
+- **Resumen de contexto** (Hito 5b): solo si el log muestra `tope=sí` a menudo. Ver [ficha](../conceptos/resumen-de-contexto.md).
+- **Prompt caching:** mover la fecha y la hora al final del prompt cuando las peticiones pasen de ~1.024 tokens.

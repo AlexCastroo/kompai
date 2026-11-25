@@ -1,6 +1,6 @@
 # Flujo: de tu mensaje a la respuesta en WhatsApp
 
-Estado: **Hito 4** (agent loop + herramientas de tareas). Se actualizará en cada hito.
+Estado: **Hito 5** (historial de conversación + candado por usuaria). Se actualizará en cada hito.
 
 Este documento sigue **un mensaje concreto** por todo el sistema, con los datos que viajan en cada paso y el código que lo hace.
 Así se ve en el log un mensaje que crea una tarea (Hito 4):
@@ -54,6 +54,8 @@ INFO app.ai.agent: Agente vuelta=2 model=gpt-5.4-mini status=completed tokens_in
    - `app.state.http`: un `httpx.AsyncClient` para hablar con Meta.
    - `app.state.openai`: un `AsyncOpenAI`, con un timeout de 30 s y 2 reintentos.
    - `app.state.task_store`: un `InMemoryTaskStore`. **Uno para toda la app**: por eso las tareas sobreviven entre mensajes (pero no al reiniciar).
+   - `app.state.conversations`: el historial (`InMemoryConversationStore`, 10 mensajes / 6 h).
+   - `app.state.user_locks`: un candado por usuaria (`UserLocks`).
 3. Registra las rutas: `/health` y `/webhook/whatsapp`.
 
 En el log aparece `Application startup complete`.
@@ -126,11 +128,17 @@ Ver [tareas en segundo plano](../conceptos/tareas-segundo-plano.md).
 `app/application/handle_message.py` → `handle_message()`
 
 ```
+🔒 candado de esta usuaria (si hay otro mensaje suyo en curso, espera aquí)
 ¿type == "text" y hay texto?
    ├─ no  → reply = "Por ahora solo entiendo mensajes de texto."
    └─ sí  → reply = await responder.reply(remitente, texto)       ← paso ⑦
               └─ si lanza cualquier error → log + reply = "Lo siento, ahora mismo no puedo responder…"
+enviar reply                                                      ← pasos ⑧ y ⑨
+¿Meta aceptó el envío y la respuesta era de la IA? → responder.remember(remitente, texto, reply)
+🔓 se libera el candado (también si algo falló)
 ```
+
+El candado hace que dos mensajes seguidos se procesen **uno detrás de otro**: el 2º ve el 1º en su historial y las respuestas salen en orden. Ver [concurrencia y candados](../conceptos/concurrencia-y-candados.md).
 
 `handle_message` **no sabe** que existen OpenAI ni WhatsApp: solo usa `responder.reply()` y `sender.send_text()` (ver [inyección de dependencias](../conceptos/inyeccion-de-dependencias.md)).
 El `responder` que recibe es el `Agent`. El remitente se pasa como `user_id`: así las herramientas solo tocan las tareas de quien escribe.
@@ -144,6 +152,7 @@ El `responder` que recibe es el `Agent`. El remitente se pasa como `user_id`: as
 Ejemplo: "Mañana a las 12 tengo que ir a la cooperativa".
 
 1. **Construye las instrucciones** con la fecha de Madrid: `build_instructions(ahora)` (`app/ai/prompts.py`).
+   **Carga el historial** de esa usuaria (`conversations.recent`): como mucho los 10 últimos mensajes, solo texto; vacío si lleva más de 6 h sin escribir. Log: `Historial mensajes=N tope=sí/no`.
 2. **Vuelta 1:** llama a la Responses API con el mensaje **y las definiciones de las herramientas**:
 
 ```http
@@ -152,8 +161,8 @@ POST https://api.openai.com/v1/responses
 {
   "model": "gpt-5.4-mini",
   "instructions": "Eres Kompai... Hoy es martes 24 de noviembre de 2026...",
-  "input": [ { "role": "user", "content": "Mañana a las 12 tengo que ir a la cooperativa" } ],
-  "tools": [ create_task, get_tasks, complete_task ],
+  "input": [ ...historial (user/assistant)..., { "role": "user", "content": "Mañana a las 12 tengo que ir a la cooperativa" } ],
+  "tools": [ create_task, get_tasks, complete_task, update_task ],
   "store": false,
   "include": ["reasoning.encrypted_content"],
   ...
@@ -179,6 +188,8 @@ POST https://api.openai.com/v1/responses
 5. **Sin herramientas pedidas → respuesta final.** Si el texto está vacío → `EmptyResponseError`. Si se superan 5 vueltas → `TooManyTurnsError`. En los dos casos, `handle_message` envía la disculpa.
 
 Cada vuelta deja una línea `Agente vuelta=N … tools=[…]` en el log (sin el contenido).
+El agente **no** guarda el historial: lo hace `handle_message` con `remember()` cuando el envío ha ido bien (pasos ⑤-⑥).
+Coste medido de cada vuelta y de cada parte: ver la medición de tokens en el [Hito 5](../hitos/05-historial.md).
 Detalle: [agent loop y herramientas](../conceptos/agent-loop-y-herramientas.md) · [llamada a la API de OpenAI](../conceptos/llamada-api-openai.md).
 
 ---

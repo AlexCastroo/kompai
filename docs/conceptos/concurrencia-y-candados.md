@@ -32,14 +32,15 @@ mensaje 2:        lee historial (¡vacío todavía!) ── espera a OpenAI (2 s
 **Con candado por usuaria**, el 2º mensaje espera su turno:
 
 ```
-mensaje 1: [🔒 lee historial ── OpenAI ── guarda ── envía R1 🔓]
-mensaje 2:  espera ............................................ [🔒 lee historial (con el 1) ── OpenAI ── guarda ── envía R2 🔓]
+mensaje 1: [🔒 lee historial ── OpenAI ── envía R1 ── guarda 🔓]
+mensaje 2:  espera ............................................ [🔒 lee historial (con el 1) ── OpenAI ── envía R2 ── guarda 🔓]
 ```
 
 ```python
 async with locks.for_user(message.sender):   # coge el turno (o espera)
     reply = await responder.reply(...)
     await sender.send_text(...)
+    responder.remember(...)                  # solo si el envío fue bien
 # al salir del bloque el turno se libera, AUNQUE haya habido un error
 ```
 
@@ -62,4 +63,5 @@ async with locks.for_user(message.sender):   # coge el turno (o espera)
 - **Crear el candado dentro de la petición**: cada mensaje tendría el suyo y no protegería nada. Tiene que ser **compartido** (por eso vive en `app.state`).
 - **Olvidar liberarlo**: con `lock.acquire()` sin `try/finally`, un error deja el candado cogido. `async with` lo evita.
 - **Varios procesos de servidor**: cada proceso tiene su memoria y sus propios candados, así que no se ven entre sí. Con varios procesos hace falta un candado **compartido** (p. ej. en la base de datos). Kompai usa un solo proceso; se revisará en la Fase 4.
+- **"En orden" = en el orden en que llegan al servidor.** Normalmente coincide con el orden en que se escribieron, pero si Meta entregara los webhooks desordenados, se procesarían en ese orden. Ordenar por la hora de Meta queda fuera de este hito.
 - **Esperas largas**: si OpenAI tarda 30 s, el 2º mensaje espera esos 30 s. Es el precio de responder en orden.

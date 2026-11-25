@@ -20,7 +20,7 @@ El objetivo es poder entender (y explicar) cada pieza del proyecto, no solo que 
 | 2 | [Webhook de WhatsApp con eco](hitos/02-webhook-whatsapp.md) | ✅ Hecho |
 | 3 | [Respuestas con OpenAI](hitos/03-openai.md) | ✅ Hecho |
 | 4 | [Agent loop + herramientas de tareas](hitos/04-agent-loop.md) | ✅ Hecho |
-| 5 | [Historial de conversación](hitos/05-historial.md) | 🔨 Diseño aprobado, en construcción |
+| 5 | [Historial de conversación](hitos/05-historial.md) | ✅ Hecho |
 
 ## Conceptos
 
@@ -38,6 +38,7 @@ El objetivo es poder entender (y explicar) cada pieza del proyecto, no solo que 
 | [Llamada a la API de OpenAI](conceptos/llamada-api-openai.md) | Qué se envía a OpenAI, qué devuelve y cómo se gestionan los errores |
 | [Agent loop y herramientas](conceptos/agent-loop-y-herramientas.md) | El modelo pide acciones; Python las valida y ejecuta |
 | [Contexto y memoria](conceptos/contexto-y-memoria.md) | Qué entra en cada llamada y los distintos tipos de "memoria" |
+| [Concurrencia y candados](conceptos/concurrencia-y-candados.md) | Por qué dos mensajes seguidos pueden pisarse y cómo lo evita un candado por usuaria |
 | [Resumen de contexto](conceptos/resumen-de-contexto.md) | Resumir lo antiguo para no pagarlo en cada llamada (y sus peligros) — *no implementado* |
 | [Tareas programadas](conceptos/tareas-programadas.md) | Cómo Kompai actúa a una hora concreta (resumen de las 8:00) — *Fase 5* |
 

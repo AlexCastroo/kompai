@@ -199,11 +199,22 @@ async def test_history_goes_before_the_new_message():
 
 
 @pytest.mark.anyio
-async def test_exchange_is_saved_after_the_final_answer():
+async def test_reply_does_not_save_history_by_itself():
+    # Se guarda DESPUÉS de enviar por WhatsApp (handle_message llama a remember):
+    # si el envío falla, el historial no debe tener una respuesta que no llegó.
     conversations = new_history()
     script = ScriptedResponses(model_turn(text="¡Hola!"))
 
     await make_agent(script, InMemoryTaskStore(), conversations=conversations).reply(ANA, "Hola")
+
+    assert conversations.recent(ANA, AFTER) == []
+
+
+def test_remember_saves_the_exchange():
+    conversations = new_history()
+    agent = make_agent(ScriptedResponses(), InMemoryTaskStore(), conversations=conversations)
+
+    agent.remember(ANA, "Hola", "¡Hola!")
 
     saved = conversations.recent(ANA, AFTER)
     assert [(m.role, m.text) for m in saved] == [("user", "Hola"), ("assistant", "¡Hola!")]
@@ -223,7 +234,8 @@ async def test_tool_calls_are_not_saved_in_history():
     )
 
     agent = make_agent(script, InMemoryTaskStore(), conversations=conversations)
-    await agent.reply(ANA, "Mañana tengo que ir a Correos")
+    answer = await agent.reply(ANA, "Mañana tengo que ir a Correos")
+    agent.remember(ANA, "Mañana tengo que ir a Correos", answer)
 
     # Solo el texto: ni la petición de herramienta ni su resultado.
     saved = conversations.recent(ANA, AFTER)

@@ -34,6 +34,10 @@ class Responder(Protocol):
 
     async def reply(self, user_id: str, text: str) -> str: ...
 
+    def remember(self, user_id: str, text: str, answer: str) -> None:
+        """Guarda el intercambio en el historial (solo si la respuesta llegó)."""
+        ...
+
 
 async def handle_message(
     message: IncomingMessage, sender: MessageSender, responder: Responder, locks: UserLocks
@@ -43,9 +47,11 @@ async def handle_message(
     # así el historial se guarda en orden y las respuestas salen en orden.
     # "async with" libera el candado aunque algo falle dentro.
     async with locks.for_user(message.sender):
+        ai_answered = False  # solo las respuestas de la IA van al historial
         if message.type == "text" and message.text:
             try:
                 reply = await responder.reply(message.sender, message.text)
+                ai_answered = True
             except Exception:
                 # La usuaria nunca se queda sin respuesta; el detalle va al log.
                 logger.exception("La IA falló al procesar el mensaje %s", message.message_id)
@@ -59,3 +65,9 @@ async def handle_message(
             # Se ejecuta en segundo plano: si falla, no hay nadie a quien devolver
             # el error, así que lo registramos con su traza.
             logger.exception("No se pudo responder al mensaje %s", message.message_id)
+            return  # no llegó: no se guarda en el historial
+
+        # Llegó (Meta lo aceptó): ahora sí forma parte de la conversación.
+        # Ni las disculpas ni los avisos de "solo texto" se guardan.
+        if ai_answered:
+            responder.remember(message.sender, message.text, reply)

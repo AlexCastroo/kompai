@@ -61,6 +61,9 @@ async def main(text: str | None, show_prompt: bool) -> None:
 
         async def ask(message: str) -> None:
             answer = await agent.reply(LOCAL_USER, message)
+            # En el servidor lo hace handle_message tras enviar por WhatsApp;
+            # aquí la respuesta "llega" al imprimirla.
+            agent.remember(LOCAL_USER, message, answer)
             print(f"\nKOMPAI: {answer}\n")
             pending = store.list(LOCAL_USER, include_done=True)
             print(f"[almacén: {len(pending)} tarea(s)]")

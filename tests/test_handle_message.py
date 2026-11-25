@@ -29,12 +29,16 @@ class FakeResponder:
         self.answer = answer
         self.fail = fail
         self.received: list[tuple[str, str]] = []
+        self.remembered: list[tuple[str, str, str]] = []
 
     async def reply(self, user_id: str, text: str) -> str:
         self.received.append((user_id, text))
         if self.fail:
             raise RuntimeError("OpenAI caído")
         return self.answer
+
+    def remember(self, user_id: str, text: str, answer: str) -> None:
+        self.remembered.append((user_id, text, answer))
 
 
 def text_message(text: str = "Hola") -> IncomingMessage:
@@ -98,6 +102,9 @@ class SlowResponder:
             raise RuntimeError("OpenAI caído")
         return f"R: {text}"
 
+    def remember(self, user_id: str, text: str, answer: str) -> None:
+        pass
+
 
 def msg(text: str, sender: str = "34600111222") -> IncomingMessage:
     return IncomingMessage(message_id=f"wamid.{text}", sender=sender, type="text", text=text)
@@ -138,3 +145,45 @@ async def test_failure_releases_the_lock_for_the_next_message():
     )
 
     assert [body for _, body in sender.sent] == [APOLOGY_MESSAGE, "R: dos"]
+
+
+# --- Qué se guarda en el historial (Hito 5): solo lo que llegó de verdad ---
+
+
+@pytest.mark.anyio
+async def test_exchange_is_remembered_after_a_successful_send():
+    sender, responder = FakeSender(), FakeResponder(answer="¡Hola!")
+
+    await handle_message(text_message("Hola"), sender, responder, UserLocks())
+
+    assert responder.remembered == [("34600111222", "Hola", "¡Hola!")]
+
+
+@pytest.mark.anyio
+async def test_nothing_is_remembered_when_the_send_fails():
+    # Visto en la prueba real: con el token caducado (401) nada llegaba al móvil,
+    # pero el historial guardaba las respuestas como si hubieran llegado.
+    responder = FakeResponder(answer="¡Hola!")
+
+    await handle_message(text_message("Hola"), FakeSender(fail=True), responder, UserLocks())
+
+    assert responder.remembered == []
+
+
+@pytest.mark.anyio
+async def test_apology_is_not_remembered():
+    responder = FakeResponder(fail=True)
+
+    await handle_message(text_message("Hola"), FakeSender(), responder, UserLocks())
+
+    assert responder.remembered == []
+
+
+@pytest.mark.anyio
+async def test_non_text_message_is_not_remembered():
+    responder = FakeResponder()
+    audio = IncomingMessage(message_id="wamid.3", sender="34600111222", type="audio")
+
+    await handle_message(audio, FakeSender(), responder, UserLocks())
+
+    assert responder.remembered == []

@@ -32,7 +32,8 @@ class Agent:
     """Asistente con herramientas y con memoria a corto plazo.
 
     En cada reply() se envían los mensajes recientes de la conversación
-    (solo texto) y, si hay respuesta final, se guarda el nuevo intercambio.
+    (solo texto). El nuevo intercambio se guarda con remember(), cuando
+    la respuesta ha llegado de verdad a la usuaria.
     """
 
     def __init__(
@@ -111,10 +112,8 @@ class Agent:
                 answer = (response.output_text or "").strip()
                 if not answer:
                     raise EmptyResponseError(f"Respuesta vacía (status={response.status})")
-                # Solo llegamos aquí si todo fue bien: se guardan los dos a la vez,
-                # así el historial nunca queda a medias ni contiene disculpas.
-                self._conversations.add(user_id, "user", text, now)
-                self._conversations.add(user_id, "assistant", answer, now)
+                # El historial NO se guarda aquí: handle_message llama a remember()
+                # cuando WhatsApp ha aceptado el envío (si no, no llegó a la usuaria).
                 return answer
 
             # 1. Reenviamos TODO lo que generó el modelo en esta vuelta
@@ -136,3 +135,12 @@ class Agent:
                 )
 
         raise TooManyTurnsError(f"Más de {self._max_turns} vueltas sin respuesta final")
+
+    def remember(self, user_id: str, text: str, answer: str) -> None:
+        """Guarda el intercambio en el historial. Se llama solo si la respuesta llegó.
+
+        Los dos a la vez, para que el historial nunca quede a medias.
+        """
+        now = self._now(self._tz)
+        self._conversations.add(user_id, "user", text, now)
+        self._conversations.add(user_id, "assistant", answer, now)

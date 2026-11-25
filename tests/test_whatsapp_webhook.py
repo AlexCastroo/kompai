@@ -30,6 +30,9 @@ class FakeResponder:
     async def reply(self, user_id: str, text: str) -> str:
         return f"IA: {text}"
 
+    def remember(self, user_id: str, text: str, answer: str) -> None:
+        pass
+
 
 @pytest.fixture
 def fake_client():

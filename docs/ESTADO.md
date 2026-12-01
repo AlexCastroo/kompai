@@ -21,8 +21,9 @@ Detalle, mediciones y problemas: [hitos/05-historial.md](hitos/05-historial.md).
 
 ## Próximos pasos
 
-1. **Decidir el orden:** Fase 4 (PostgreSQL: que nada se pierda al reiniciar) o Hito 6 (tareas en el contexto: editar en 2 vueltas en vez de 3, medido con `token_lab`).
-2. Ideas apuntadas: resumen de contexto (Hito 5b, solo si el log muestra `tope=sí` a menudo) · prompt caching (mover fecha/hora al final del prompt cuando pasemos de ~1.024 tokens) · índice de herramientas (a partir de ~15).
+1. **Responder las [preguntas de comprobación del Hito 5](hitos/05-historial.md#preguntas-de-comprobación-para-después-del-hito)** (6 preguntas).
+2. **Decidir el orden:** Fase 4 (PostgreSQL: que nada se pierda al reiniciar) o Hito 6 (tareas en el contexto: editar en 2 vueltas en vez de 3, medido con `token_lab`). Recomendación: **Fase 4 primero**; el Hito 6 encaja mejor sobre la base de datos (consulta "pendientes de los próximos 7 días").
+3. Ideas apuntadas: resumen de contexto (Hito 5b, solo si el log muestra `tope=sí` a menudo) · prompt caching (mover fecha/hora al final del prompt cuando pasemos de ~1.024 tokens) · índice de herramientas (a partir de ~15).
 
 ## Para repasar antes de seguir
 

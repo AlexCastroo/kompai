@@ -1,0 +1,28 @@
+# PostgreSQL para desarrollo (Hito 6).
+# Arrancar: docker compose up -d   ·   Parar: docker compose down
+# Los datos viven en el volumen "kompai-pgdata": borrar el contenedor NO los borra.
+services:
+  db:
+    image: postgres:17
+    # Compose lee estas variables del .env, pero al contenedor solo le pasamos
+    # estas tres (con env_file recibiría TODOS los secretos: OpenAI, WhatsApp...).
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      # Solo accesible desde este PC (no desde la red local)
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - kompai-pgdata:/var/lib/postgresql/data
+      # Se ejecuta SOLO la primera vez que se crea el volumen: crea kompai_test
+      - ./docker/init-test-db.sql:/docker-entrypoint-initdb.d/init-test-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  kompai-pgdata:

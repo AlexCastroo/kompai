@@ -6,12 +6,15 @@ Asistente personal de IA que funciona a través de WhatsApp: tareas, recordatori
 
 - Python 3.13
 - [uv](https://docs.astral.sh/uv/)
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/) (PostgreSQL)
 
 ## Puesta en marcha
 
 ```bash
 uv sync                    # crea .venv e instala dependencias
-cp .env.example .env       # configura variables locales
+cp .env.example .env       # configura variables locales (incluida la contraseña de Postgres)
+docker compose up -d       # arranca PostgreSQL (Docker Desktop abierto)
+uv run alembic upgrade head  # crea/actualiza las tablas
 uv run fastapi dev         # servidor con recarga en http://127.0.0.1:8000
 ```
 
@@ -24,6 +27,8 @@ Documentación interactiva: http://127.0.0.1:8000/docs
 ```bash
 uv run pytest
 ```
+
+Los tests de PostgreSQL usan la base `kompai_test` (`TEST_DATABASE_URL`). Si Postgres no está en marcha, se saltan con un aviso.
 
 ## Desarrollo con WhatsApp
 

@@ -1,6 +1,6 @@
 # Estado del proyecto (para retomar)
 
-**Última actualización:** 2026-11-25 · Hito 5 cerrado y fusionado en `main`
+**Última actualización:** 2026-12-04 · Hito 6 (PostgreSQL + tareas) hecho en la rama `hito-06-postgresql`
 
 ## Dónde estamos
 
@@ -11,21 +11,28 @@
 | 3. Respuestas con OpenAI | ✅ Hecho |
 | 4. Agent loop + herramientas de tareas | ✅ Hecho |
 | 5. Historial de conversación (+ `update_task`) | ✅ Hecho (verificado con OpenAI real y por WhatsApp; 74 tests) |
-| 6. Tareas en el contexto (menos vueltas) | 💡 Propuesto |
-| Fase 4. Persistencia (PostgreSQL) | 🔜 Pendiente (tareas + historial + candado entre procesos) |
+| 6. PostgreSQL + tareas persistentes (Fase 4, paso 1) | ✅ Hecho (92 tests; verificado con OpenAI real y Postgres en Docker) |
+| 7. Historial en PostgreSQL (Fase 4, paso 2) | 🔜 Siguiente |
+| 8. Candado compartido en PostgreSQL (Fase 4, paso 3) | 🔜 Pendiente |
+| 9. Tareas en el contexto (menos vueltas) | 💡 Propuesto |
 
 Kompai **guarda, consulta, edita y completa tareas** y **recuerda los mensajes recientes** (máx. 10, reinicio tras 6 h sin escribir, solo texto).
 Los mensajes seguidos de una misma usuaria se procesan en orden (candado por usuaria).
-Todo en memoria: se pierde al reiniciar el servidor (se arregla en la Fase 4).
-Detalle, mediciones y problemas: [hitos/05-historial.md](hitos/05-historial.md).
+**Las tareas se guardan en PostgreSQL** (Docker): sobreviven a reinicios del servidor y del contenedor.
+El historial y el candado siguen en memoria (Hitos 7 y 8).
+Detalle y problemas: [hitos/06-postgresql-tareas.md](hitos/06-postgresql-tareas.md) · historial: [hitos/05-historial.md](hitos/05-historial.md).
 
 ## Próximos pasos
 
-1. **Responder las [preguntas de comprobación del Hito 5](hitos/05-historial.md#preguntas-de-comprobación-para-después-del-hito)** (6 preguntas).
-2. **Decidir el orden:** Fase 4 (PostgreSQL: que nada se pierda al reiniciar) o Hito 6 (tareas en el contexto: editar en 2 vueltas en vez de 3, medido con `token_lab`). Recomendación: **Fase 4 primero**; el Hito 6 encaja mejor sobre la base de datos (consulta "pendientes de los próximos 7 días").
-3. Ideas apuntadas: resumen de contexto (Hito 5b, solo si el log muestra `tope=sí` a menudo) · prompt caching (mover fecha/hora al final del prompt cuando pasemos de ~1.024 tokens) · índice de herramientas (a partir de ~15).
+1. **Responder las [preguntas de comprobación del Hito 6](hitos/06-postgresql-tareas.md#preguntas-de-comprobación-para-después-del-hito)** (6 preguntas).
+2. **Revisar y fusionar** la rama `hito-06-postgresql` en `main`.
+3. **Hito 7:** historial en PostgreSQL (nueva migración; mismas reglas de 10 mensajes / 6 h).
+4. Ideas apuntadas: resumen de contexto (Hito 5b, solo si el log muestra `tope=sí` a menudo) · prompt caching (mover fecha/hora al final del prompt cuando pasemos de ~1.024 tokens) · índice de herramientas (a partir de ~15).
 
 ## Para repasar antes de seguir
+
+- Hito 6: [bases de datos y SQL](conceptos/bases-de-datos-y-sql.md) · [Docker](conceptos/docker-y-contenedores.md) · [ORM SQLAlchemy](conceptos/orm-sqlalchemy.md) · [migraciones](conceptos/migraciones-alembic.md) · [async y base de datos](conceptos/async-y-base-de-datos.md).
+- Código del Hito 6, por orden: `docker-compose.yml` → `app/infrastructure/db.py` → `migrations/versions/0001_create_tasks.py` → `PostgresTaskStore` en `app/infrastructure/task_store.py` → `lifespan` en `app/main.py`.
 
 - [Contexto y memoria](conceptos/contexto-y-memoria.md) y [concurrencia y candados](conceptos/concurrencia-y-candados.md): los conceptos del Hito 5.
 - [Resumen de contexto](conceptos/resumen-de-contexto.md): la alternativa que dejamos para más adelante.
@@ -41,18 +48,23 @@ Detalle, mediciones y problemas: [hitos/05-historial.md](hitos/05-historial.md).
 ## Cómo arrancar el entorno de desarrollo
 
 ```powershell
+# Antes de nada: Docker Desktop abierto
+docker compose up -d                # PostgreSQL (los datos viven en el volumen kompai-pgdata)
+uv run alembic upgrade head         # solo si hay migraciones nuevas (no hace daño repetirlo)
+
 # Terminal 1: servidor (en C:\Proyectos\Kompai). Reiniciar tras cambios en .env o en el código
-uv run fastapi dev
+uv run fastapi dev                  # si dice "No se puede conectar con PostgreSQL": docker compose up -d
 
 # Terminal 2: túnel (solo si Meta tiene que llegar al servidor)
 ngrok http 127.0.0.1:8000 --url=congruent-rene-unfletched.ngrok-free.dev
 
 # Terminal 3: pruebas
-uv run pytest                                                         # 74 tests, sin servicios reales
+uv run pytest                                                         # 92 tests (13 con Postgres; sin Docker se saltan)
 uv run python -m scripts.ask_ai                                       # agente en modo conversación
 uv run python -m scripts.simulate_message <tu_numero_sin_+> "Hola"    # flujo completo → móvil
 ```
 
+- Ver las tareas: `docker compose exec db psql -U kompai -c "SELECT * FROM tasks;"`
 - Inspector de ngrok: http://127.0.0.1:4040
 - Si el puerto 8000 está ocupado al arrancar: puede quedar un proceso `python` huérfano; ciérralo desde el Administrador de tareas.
 

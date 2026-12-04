@@ -65,7 +65,7 @@ async def main(text: str | None, show_prompt: bool) -> None:
             # aquí la respuesta "llega" al imprimirla.
             agent.remember(LOCAL_USER, message, answer)
             print(f"\nKOMPAI: {answer}\n")
-            pending = store.list(LOCAL_USER, include_done=True)
+            pending = await store.list(LOCAL_USER, include_done=True)
             print(f"[almacén: {len(pending)} tarea(s)]")
             for t in pending:
                 mark = "x" if t.done else " "

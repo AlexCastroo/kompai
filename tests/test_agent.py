@@ -104,7 +104,7 @@ async def test_tool_call_is_executed_and_result_sent_back():
     answer = await make_agent(script, store).reply(ANA, "Mañana tengo que ir a Correos")
 
     # 1. Python guardó la tarea, y para la usuaria correcta.
-    assert [(t.title, t.due_date) for t in store.list(ANA)] == [("Ir a Correos", date(2026, 11, 25))]
+    assert [(t.title, t.due_date) for t in await store.list(ANA)] == [("Ir a Correos", date(2026, 11, 25))]
     # 2. La vuelta 2 reenvía la petición del modelo + el resultado, unidos por call_id.
     second_input = script.calls[1]["input"]
     assert second_input[1]["type"] == "function_call"
@@ -128,7 +128,7 @@ async def test_several_tools_in_the_same_turn():
 
     await make_agent(script, store).reply(ANA, "Mañana: baño, Correos y comida")
 
-    assert [t.title for t in store.list(ANA)] == ["Limpiar el baño", "Ir a Correos", "Comprar comida"]
+    assert [t.title for t in await store.list(ANA)] == ["Limpiar el baño", "Ir a Correos", "Comprar comida"]
     outputs = [i for i in script.calls[1]["input"] if i.get("type") == "function_call_output"]
     assert [o["call_id"] for o in outputs] == ["c0", "c1", "c2"]
 
@@ -143,7 +143,7 @@ async def test_tool_error_is_returned_to_the_model():
 
     answer = await make_agent(script, store).reply(ANA, "El finde limpio")
 
-    assert store.list(ANA) == []
+    assert await store.list(ANA) == []
     result = json.loads(script.calls[1]["input"][2]["output"])
     assert result["ok"] is False
     assert answer == "¿Qué día exactamente?"

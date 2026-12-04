@@ -10,7 +10,8 @@ from app.api import health, whatsapp_webhook
 from app.application.user_locks import UserLocks
 from app.config import get_settings
 from app.infrastructure.conversation_store import InMemoryConversationStore
-from app.infrastructure.task_store import InMemoryTaskStore
+from app.infrastructure.db import check_database, make_engine, make_session_factory
+from app.infrastructure.task_store import PostgresTaskStore
 
 settings = get_settings()
 logging.basicConfig(
@@ -37,17 +38,22 @@ async def lifespan(app: FastAPI):
     ):
         app.state.http = http
         app.state.openai = openai_client
-        # ⚠️ Tareas en memoria (Hito 4): se pierden al reiniciar el servidor.
-        # En la Fase 4 se sustituirá por PostgreSQL.
-        app.state.task_store = InMemoryTaskStore()
-        # ⚠️ Historial en memoria (Hito 5): también se pierde al reiniciar.
+        # Tareas en PostgreSQL (Hito 6): sobreviven a los reinicios.
+        # Si no hay base de datos, la app NO arranca (mensaje claro en el log).
+        engine = make_engine(settings.database_url.get_secret_value())
+        await check_database(engine)
+        app.state.task_store = PostgresTaskStore(make_session_factory(engine))
+        # ⚠️ Historial en memoria (Hito 5): se pierde al reiniciar (a Postgres en el Hito 7).
         app.state.conversations = InMemoryConversationStore(
             max_messages=settings.history_max_messages,
             idle=timedelta(hours=settings.history_idle_hours),
         )
         # Un candado por usuaria, compartido por todas las peticiones.
         app.state.user_locks = UserLocks()
-        yield
+        try:
+            yield
+        finally:
+            await engine.dispose()  # cierra las conexiones con Postgres al apagar
 
 
 app = FastAPI(title=settings.app_name, lifespan=lifespan)

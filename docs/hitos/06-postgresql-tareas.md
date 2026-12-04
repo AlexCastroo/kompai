@@ -1,6 +1,6 @@
 # Hito 6: PostgreSQL y tareas persistentes (Fase 4, paso 1)
 
-**Estado:** ✅ Diseño aprobado (2026-12-04) · en construcción
+**Estado:** ✅ Hecho (2026-12-04) · verificado con OpenAI real y Postgres en Docker (WhatsApp: token caducado, ver diario) · 94 tests
 
 Decisiones ya tomadas en la conversación: **Fase 4 antes** que "tareas en el contexto" · Postgres en **Docker** · **SQLAlchemy + Alembic** (opción B) · la Fase 4 se hace en **tres hitos pequeños** (este es el primero).
 
@@ -172,3 +172,51 @@ Dependencias nuevas: `sqlalchemy[asyncio]`, `asyncpg`, `alembic`.
 4. ¿Por qué `PostgresTaskStore` devuelve `Task` y no `TaskRow`?
 5. ¿Por qué los almacenes pasaron a `async def`? ¿Qué pasaría con una consulta lenta si fueran síncronos?
 6. ¿Por qué los tests usan otra base (`kompai_test`) y la vacían antes de cada test?
+
+---
+
+## Lo que pasó realmente (diario)
+
+### Construido (rama `hito-06-postgresql`, siempre con el test primero)
+
+1. **Postgres en Docker** (`docker-compose.yml`, `docker/init-test-db.sql`): bases `kompai` y `kompai_test`, contenedor `healthy`.
+2. **Almacén asíncrono**: `Protocol` `TaskStore`; `InMemoryTaskStore`, herramientas y agente con `async`/`await`. Test nuevo: si el almacén lanza una excepción, la herramienta devuelve `{"ok": False, "error": "Error interno..."}`.
+3. **SQLAlchemy + Alembic**: `TaskRow`, plantilla async de Alembic, migración `0001_create_tasks` (revisada a mano; `downgrade` probado).
+4. **`PostgresTaskStore`** con **tests de contrato**: 11 tests × 2 almacenes, más uno de "reinicio" (lo que guarda un almacén lo lee otro nuevo). Tests nuevos de textos raros (`'; DROP TABLE tasks; --`, emojis, tildes) y de "fecha sin hora".
+5. **La app usa Postgres**: `check_database()` al arrancar; sin base, la app no arranca y lo explica.
+
+Tests: 74 → **94** (13 de ellos necesitan Postgres; sin Docker se saltan con aviso).
+
+### Verificación real
+
+| Prueba | Resultado |
+|--------|-----------|
+| `pytest` con Postgres | 94 passed |
+| `pytest` con Postgres parado | 77 passed, 13 skipped (antes de los arreglos de la revisión) ("Postgres no disponible: docker compose up -d") |
+| Arrancar la app con Postgres parado | No arranca: `DatabaseUnavailableError: No se puede conectar con PostgreSQL...`. La contraseña no aparece en el log |
+| "Apúntame ir al médico el jueves a las 10" (OpenAI real) | `create_task ok=True` → fila en `tasks` con `2026-12-10 10:00` |
+| Reiniciar el servidor + "¿Qué tengo pendiente?" | `get_tasks ok=True`; el almacén devuelve la tarea |
+| `docker compose down` + `up -d` | La fila sigue (vive en el volumen) |
+
+⚠️ **No comprobado en el móvil:** el token de WhatsApp había caducado (`401`) y la prueba se hizo con un número ficticio. La respuesta del modelo no llegó a ningún móvil; la persistencia sí se comprobó (log + `psql` + almacén).
+
+### Problemas y cómo se resolvieron
+
+1. **psycopg asíncrono no funciona en Windows** (bucle `ProactorEventLoop`). Detectado al planificar → **asyncpg** + plantilla async de Alembic. Sigue habiendo un solo driver.
+2. **`env_file: .env` pasaba todos los secretos al contenedor** (OpenAI, WhatsApp). → `environment:` solo con las tres variables `POSTGRES_*`. Comprobado: el contenedor no ve ninguna variable de OpenAI ni de WhatsApp.
+3. **Alembic apagaba los loggers de la app** al migrar desde los tests (`fileConfig` por defecto desactiva los existentes). → `disable_existing_loggers=False`.
+4. **`await store.list(ANA)[0]`** indexaba la corrutina, no la lista. → `(await store.list(ANA))[0]`.
+5. **Tests que miraban el objeto mutado** (`assert updated is task`): Postgres devuelve un objeto nuevo. → los tests de contrato comparan valores o releen del almacén.
+
+### Revisión final (revisor independiente)
+
+6. **Fuga de datos personales en el log:** si una consulta fallaba (p. ej. un título con el carácter nulo ` `, que Postgres rechaza), SQLAlchemy metía los **valores** (número y título) en el mensaje de error y `execute_tool` lo registraba. → `hide_parameters=True` en el motor. Test: `test_database_errors_do_not_log_personal_data`.
+7. **La app arrancaba sin las migraciones aplicadas**, y cada tarea fallaba con "Error interno". → `check_database` compara la migración aplicada (`alembic_version`) con la última existente; si no coinciden, no arranca y dice `uv run alembic upgrade head`.
+
+Menores apuntados (sin arreglar): `%` sin duplicar en la URL de los tests · el mismo mensaje "¿Está Docker…?" para contraseña incorrecta · `created_at` con zona en Postgres y sin zona en memoria (no se usa hoy).
+
+### Ideas para más adelante
+
+- **Hito 7:** historial en Postgres (misma base, nueva migración).
+- **Hito 8:** candado compartido (*advisory lock* de Postgres).
+- **Hito 9:** tareas pendientes en el contexto (consulta "próximos 7 días").

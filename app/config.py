@@ -50,6 +50,12 @@ class Settings(BaseSettings):
     # Horas sin escribir tras las que la conversación empieza de cero.
     history_idle_hours: float = Field(default=6.0, gt=0)
 
+    # --- PostgreSQL (Hito 6) ---
+    # SecretStr: la URL lleva la contraseña. Forma: postgresql+asyncpg://usuario:clave@host:puerto/base
+    database_url: SecretStr
+    # Base de pruebas (kompai_test). Opcional: sin ella, los tests de Postgres se saltan.
+    test_database_url: SecretStr | None = None
+
 
 @lru_cache
 def get_settings() -> Settings:

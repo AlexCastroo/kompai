@@ -78,12 +78,14 @@ docker compose ps         # ¿está en marcha?
 docker compose down       # pararlo (los datos se quedan en el volumen)
 ```
 
-### 2. Driver: `psycopg` 3
+### 2. Driver: `asyncpg`
 
-El driver es la librería que habla con Postgres. Usamos **psycopg 3** (`psycopg[binary]`): funciona en modo asíncrono (para la app) y síncrono (para Alembic), así que hay **un solo driver**.
-URL: `postgresql+psycopg://usuario:contraseña@127.0.0.1:5432/kompai`.
+El driver es la librería que habla con Postgres. Usamos **asyncpg**, asíncrono, y Alembic con su plantilla asíncrona, así que hay **un solo driver**.
+URL: `postgresql+asyncpg://usuario:contraseña@127.0.0.1:5432/kompai`.
 
-Dependencias nuevas: `sqlalchemy[asyncio]`, `psycopg[binary]`, `alembic`.
+> **Cambiado al planificar (2026-12-04):** se había elegido `psycopg` 3, pero su modo asíncrono no funciona en Windows con el bucle de eventos por defecto (`ProactorEventLoop`), que es el que usan uvicorn y los tests. `asyncpg` sí funciona.
+
+Dependencias nuevas: `sqlalchemy[asyncio]`, `asyncpg`, `alembic`.
 
 ### 3. La tabla `tasks`
 

@@ -250,7 +250,7 @@ async def main(flow: str, detail: bool) -> None:
     out(f"     Media por mensaje: {total_in // len(summary)} in · {total_out // len(summary)} out")
     out()
     out("Tareas al final:")
-    for t in store.list(LOCAL_USER, include_done=True):
+    for t in await store.list(LOCAL_USER, include_done=True):
         when = " ".join(filter(None, [str(t.due_date or ""), str(t.due_time or "")[:5]]))
         out(f"  [{'x' if t.done else ' '}] #{t.id} {t.title}" + (f" ({when})" if when else ""))
     out()

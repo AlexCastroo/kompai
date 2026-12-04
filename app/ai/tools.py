@@ -13,8 +13,7 @@ from datetime import date, time
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from app.domain.tasks import Task
-from app.infrastructure.task_store import InMemoryTaskStore
+from app.domain.tasks import Task, TaskStore
 
 logger = logging.getLogger(__name__)
 
@@ -189,28 +188,28 @@ def task_to_dict(task: Task) -> dict:
 # mensaje. Así es imposible que el modelo lea o toque tareas de otra persona.
 
 
-def _create_task(args: CreateTaskArgs, user_id: str, store: InMemoryTaskStore) -> dict:
-    task = store.add(user_id, args.title, args.due_date, args.due_time, args.notes)
+async def _create_task(args: CreateTaskArgs, user_id: str, store: TaskStore) -> dict:
+    task = await store.add(user_id, args.title, args.due_date, args.due_time, args.notes)
     return {"ok": True, "task": task_to_dict(task)}
 
 
-def _get_tasks(args: GetTasksArgs, user_id: str, store: InMemoryTaskStore) -> dict:
-    tasks = store.list(user_id, on_date=args.on_date, include_done=args.include_done)
+async def _get_tasks(args: GetTasksArgs, user_id: str, store: TaskStore) -> dict:
+    tasks = await store.list(user_id, on_date=args.on_date, include_done=args.include_done)
     return {"ok": True, "tasks": [task_to_dict(t) for t in tasks]}
 
 
-def _complete_task(args: CompleteTaskArgs, user_id: str, store: InMemoryTaskStore) -> dict:
-    task = store.complete(user_id, args.task_id)
+async def _complete_task(args: CompleteTaskArgs, user_id: str, store: TaskStore) -> dict:
+    task = await store.complete(user_id, args.task_id)
     if task is None:
         return {"ok": False, "error": f"No existe ninguna tarea con id {args.task_id}"}
     return {"ok": True, "task": task_to_dict(task)}
 
 
-def _update_task(args: UpdateTaskArgs, user_id: str, store: InMemoryTaskStore) -> dict:
+async def _update_task(args: UpdateTaskArgs, user_id: str, store: TaskStore) -> dict:
     changes = args.model_dump(exclude={"task_id"}, exclude_none=True)
     if not changes:
         return {"ok": False, "error": "No hay nada que cambiar: indica al menos un campo"}
-    task = store.update(user_id, args.task_id, **changes)
+    task = await store.update(user_id, args.task_id, **changes)
     if task is None:
         return {"ok": False, "error": f"No existe ninguna tarea con id {args.task_id}"}
     return {"ok": True, "task": task_to_dict(task)}
@@ -225,7 +224,7 @@ _REGISTRY = {
 }
 
 
-def execute_tool(name: str, arguments: str, user_id: str, store: InMemoryTaskStore) -> dict:
+async def execute_tool(name: str, arguments: str, user_id: str, store: TaskStore) -> dict:
     """Valida y ejecuta una herramienta pedida por el modelo.
 
     Nunca lanza excepciones: cualquier problema se devuelve como
@@ -248,7 +247,7 @@ def execute_tool(name: str, arguments: str, user_id: str, store: InMemoryTaskSto
         return {"ok": False, "error": f"Argumentos inválidos: {problems}"}
 
     try:
-        return handler(args, user_id, store)
+        return await handler(args, user_id, store)
     except Exception:
         logger.exception("Error interno ejecutando la herramienta %s", name)
         return {"ok": False, "error": "Error interno al ejecutar la herramienta"}

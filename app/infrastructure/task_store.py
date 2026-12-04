@@ -7,16 +7,16 @@ from app.domain.tasks import Task
 class InMemoryTaskStore:
     """Guarda las tareas en un diccionario de Python.
 
-    ⚠️ Temporal (Hito 4): si se reinicia el servidor, las tareas se pierden.
-    En la Fase 4 se sustituirá por un almacén con PostgreSQL que tenga estos
-    mismos métodos, así que el resto del código no tendrá que cambiar.
+    Se pierde al reiniciar: la app usa PostgresTaskStore. Este se queda para los
+    tests rápidos y los scripts (ask_ai, token_lab). Métodos async aunque no
+    esperen nada, para cumplir el mismo contrato (TaskStore) que el de Postgres.
     """
 
     def __init__(self) -> None:
         self._tasks: dict[int, Task] = {}
         self._next_id = count(start=1)
 
-    def add(
+    async def add(
         self,
         user_id: str,
         title: str,
@@ -35,7 +35,7 @@ class InMemoryTaskStore:
         self._tasks[task.id] = task
         return task
 
-    def list(
+    async def list(
         self, user_id: str, on_date: date | None = None, include_done: bool = False
     ) -> list[Task]:
         tasks = [
@@ -51,7 +51,7 @@ class InMemoryTaskStore:
             key=lambda t: (t.due_date or date.max, t.due_time or time.max, t.id),
         )
 
-    def update(
+    async def update(
         self,
         user_id: str,
         task_id: int,
@@ -77,7 +77,7 @@ class InMemoryTaskStore:
             task.notes = notes
         return task
 
-    def complete(self, user_id: str, task_id: int) -> Task | None:
+    async def complete(self, user_id: str, task_id: int) -> Task | None:
         """Marca la tarea como hecha. Devuelve None si no existe o es de otra usuaria."""
         task = self._tasks.get(task_id)
         if task is None or task.user_id != user_id:

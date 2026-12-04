@@ -15,7 +15,7 @@ from openai import AsyncOpenAI
 from app.ai.prompts import build_instructions
 from app.ai.tools import TOOL_DEFINITIONS, execute_tool
 from app.infrastructure.conversation_store import InMemoryConversationStore
-from app.infrastructure.task_store import InMemoryTaskStore
+from app.domain.tasks import TaskStore
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +39,7 @@ class Agent:
     def __init__(
         self,
         client: AsyncOpenAI,
-        store: InMemoryTaskStore,
+        store: TaskStore,
         conversations: InMemoryConversationStore,
         model: str,
         timezone: str,
@@ -123,7 +123,7 @@ class Agent:
             ]
             # 2. Ejecutamos cada herramienta y añadimos su resultado, unido por call_id.
             for call in tool_calls:
-                result = execute_tool(call.name, call.arguments, user_id, self._store)
+                result = await execute_tool(call.name, call.arguments, user_id, self._store)
                 # Registramos si fue bien, NUNCA los argumentos (contienen datos personales).
                 logger.info("Herramienta %s ok=%s", call.name, result.get("ok"))
                 conversation.append(

@@ -1,6 +1,6 @@
 # Estado del proyecto (para retomar)
 
-**Última actualización:** 2026-12-04 · Hito 6 (PostgreSQL + tareas) hecho en la rama `hito-06-postgresql`
+**Última actualización:** 2026-12-04 · Hito 6 (PostgreSQL + tareas) hecho y fusionado en `main`
 
 ## Dónde estamos
 
@@ -25,7 +25,7 @@ Detalle y problemas: [hitos/06-postgresql-tareas.md](hitos/06-postgresql-tareas.
 ## Próximos pasos
 
 1. **Responder las [preguntas de comprobación del Hito 6](hitos/06-postgresql-tareas.md#preguntas-de-comprobación-para-después-del-hito)** (6 preguntas).
-2. **Revisar y fusionar** la rama `hito-06-postgresql` en `main`.
+2. Renovar el token de WhatsApp y probar el Hito 6 desde el móvil (apuntar tarea → reiniciar → preguntar).
 3. **Hito 7:** historial en PostgreSQL (nueva migración; mismas reglas de 10 mensajes / 6 h).
 4. Ideas apuntadas: resumen de contexto (Hito 5b, solo si el log muestra `tope=sí` a menudo) · prompt caching (mover fecha/hora al final del prompt cuando pasemos de ~1.024 tokens) · índice de herramientas (a partir de ~15).
 

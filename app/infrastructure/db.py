@@ -10,7 +10,7 @@ Ver docs/conceptos/orm-sqlalchemy.md
 
 from datetime import date, datetime, time
 
-from sqlalchemy import Date, DateTime, Index, String, Text, Time, false, func
+from sqlalchemy import Date, DateTime, Index, String, Text, Time, false, func, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -45,3 +45,20 @@ def make_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession
     # expire_on_commit=False: tras el commit podemos seguir leyendo la fila
     # (para convertirla en Task) sin otra consulta.
     return async_sessionmaker(engine, expire_on_commit=False)
+
+
+class DatabaseUnavailableError(RuntimeError):
+    """No se puede hablar con PostgreSQL (al arrancar la app)."""
+
+
+async def check_database(engine: AsyncEngine) -> None:
+    """Hace un SELECT 1. Mejor fallar al arrancar que con el mensaje de una usuaria."""
+    try:
+        async with engine.connect() as conn:
+            await conn.execute(text("SELECT 1"))
+    except Exception as exc:
+        # El mensaje NO incluye la URL: lleva la contraseña.
+        raise DatabaseUnavailableError(
+            "No se puede conectar con PostgreSQL. ¿Está Docker Desktop abierto "
+            "y la base arrancada (docker compose up -d)?"
+        ) from exc

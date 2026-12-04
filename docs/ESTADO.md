@@ -11,7 +11,7 @@
 | 3. Respuestas con OpenAI | ✅ Hecho |
 | 4. Agent loop + herramientas de tareas | ✅ Hecho |
 | 5. Historial de conversación (+ `update_task`) | ✅ Hecho (verificado con OpenAI real y por WhatsApp; 74 tests) |
-| 6. PostgreSQL + tareas persistentes (Fase 4, paso 1) | ✅ Hecho (92 tests; verificado con OpenAI real y Postgres en Docker) |
+| 6. PostgreSQL + tareas persistentes (Fase 4, paso 1) | ✅ Hecho (94 tests; verificado con OpenAI real y Postgres en Docker) |
 | 7. Historial en PostgreSQL (Fase 4, paso 2) | 🔜 Siguiente |
 | 8. Candado compartido en PostgreSQL (Fase 4, paso 3) | 🔜 Pendiente |
 | 9. Tareas en el contexto (menos vueltas) | 💡 Propuesto |
@@ -59,7 +59,7 @@ uv run fastapi dev                  # si dice "No se puede conectar con PostgreS
 ngrok http 127.0.0.1:8000 --url=congruent-rene-unfletched.ngrok-free.dev
 
 # Terminal 3: pruebas
-uv run pytest                                                         # 92 tests (13 con Postgres; sin Docker se saltan)
+uv run pytest                                                         # 94 tests (algunos con Postgres; sin Docker se saltan)
 uv run python -m scripts.ask_ai                                       # agente en modo conversación
 uv run python -m scripts.simulate_message <tu_numero_sin_+> "Hola"    # flujo completo → móvil
 ```

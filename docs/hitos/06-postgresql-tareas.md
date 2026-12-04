@@ -1,6 +1,6 @@
 # Hito 6: PostgreSQL y tareas persistentes (Fase 4, paso 1)
 
-**Estado:** ✅ Hecho (2026-12-04) · verificado con OpenAI real y Postgres en Docker (WhatsApp: token caducado, ver diario) · 92 tests
+**Estado:** ✅ Hecho (2026-12-04) · verificado con OpenAI real y Postgres en Docker (WhatsApp: token caducado, ver diario) · 94 tests
 
 Decisiones ya tomadas en la conversación: **Fase 4 antes** que "tareas en el contexto" · Postgres en **Docker** · **SQLAlchemy + Alembic** (opción B) · la Fase 4 se hace en **tres hitos pequeños** (este es el primero).
 
@@ -185,14 +185,14 @@ Dependencias nuevas: `sqlalchemy[asyncio]`, `asyncpg`, `alembic`.
 4. **`PostgresTaskStore`** con **tests de contrato**: 11 tests × 2 almacenes, más uno de "reinicio" (lo que guarda un almacén lo lee otro nuevo). Tests nuevos de textos raros (`'; DROP TABLE tasks; --`, emojis, tildes) y de "fecha sin hora".
 5. **La app usa Postgres**: `check_database()` al arrancar; sin base, la app no arranca y lo explica.
 
-Tests: 74 → **92** (13 de ellos necesitan Postgres; sin Docker se saltan con aviso).
+Tests: 74 → **94** (13 de ellos necesitan Postgres; sin Docker se saltan con aviso).
 
 ### Verificación real
 
 | Prueba | Resultado |
 |--------|-----------|
-| `pytest` con Postgres | 92 passed |
-| `pytest` con Postgres parado | 77 passed, 13 skipped ("Postgres no disponible: docker compose up -d") |
+| `pytest` con Postgres | 94 passed |
+| `pytest` con Postgres parado | 77 passed, 13 skipped (antes de los arreglos de la revisión) ("Postgres no disponible: docker compose up -d") |
 | Arrancar la app con Postgres parado | No arranca: `DatabaseUnavailableError: No se puede conectar con PostgreSQL...`. La contraseña no aparece en el log |
 | "Apúntame ir al médico el jueves a las 10" (OpenAI real) | `create_task ok=True` → fila en `tasks` con `2026-12-10 10:00` |
 | Reiniciar el servidor + "¿Qué tengo pendiente?" | `get_tasks ok=True`; el almacén devuelve la tarea |
@@ -207,6 +207,13 @@ Tests: 74 → **92** (13 de ellos necesitan Postgres; sin Docker se saltan con a
 3. **Alembic apagaba los loggers de la app** al migrar desde los tests (`fileConfig` por defecto desactiva los existentes). → `disable_existing_loggers=False`.
 4. **`await store.list(ANA)[0]`** indexaba la corrutina, no la lista. → `(await store.list(ANA))[0]`.
 5. **Tests que miraban el objeto mutado** (`assert updated is task`): Postgres devuelve un objeto nuevo. → los tests de contrato comparan valores o releen del almacén.
+
+### Revisión final (revisor independiente)
+
+6. **Fuga de datos personales en el log:** si una consulta fallaba (p. ej. un título con el carácter nulo ` `, que Postgres rechaza), SQLAlchemy metía los **valores** (número y título) en el mensaje de error y `execute_tool` lo registraba. → `hide_parameters=True` en el motor. Test: `test_database_errors_do_not_log_personal_data`.
+7. **La app arrancaba sin las migraciones aplicadas**, y cada tarea fallaba con "Error interno". → `check_database` compara la migración aplicada (`alembic_version`) con la última existente; si no coinciden, no arranca y dice `uv run alembic upgrade head`.
+
+Menores apuntados (sin arreglar): `%` sin duplicar en la URL de los tests · el mismo mensaje "¿Está Docker…?" para contraseña incorrecta · `created_at` con zona en Postgres y sin zona en memoria (no se usa hoy).
 
 ### Ideas para más adelante
 

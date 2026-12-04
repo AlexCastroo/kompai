@@ -9,10 +9,17 @@ Ver docs/conceptos/orm-sqlalchemy.md
 """
 
 from datetime import date, datetime, time
+from pathlib import Path
+
+from alembic.config import Config as AlembicConfig
+from alembic.script import ScriptDirectory
 
 from sqlalchemy import Date, DateTime, Index, String, Text, Time, false, func, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]  # donde está alembic.ini
 
 
 class Base(DeclarativeBase):
@@ -38,7 +45,9 @@ class TaskRow(Base):
 def make_engine(url: str) -> AsyncEngine:
     # pool_pre_ping: antes de usar una conexión del pool, comprueba que sigue viva
     # (p. ej. tras reiniciar el contenedor de Postgres).
-    return create_async_engine(url, pool_pre_ping=True)
+    # hide_parameters: si una consulta falla, el error NO incluye los valores
+    # (número de la usuaria, texto de la tarea) y así no acaban en el log.
+    return create_async_engine(url, pool_pre_ping=True, hide_parameters=True)
 
 
 def make_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
@@ -52,7 +61,10 @@ class DatabaseUnavailableError(RuntimeError):
 
 
 async def check_database(engine: AsyncEngine) -> None:
-    """Hace un SELECT 1. Mejor fallar al arrancar que con el mensaje de una usuaria."""
+    """Comprueba la conexión y que las migraciones estén aplicadas.
+
+    Mejor fallar al arrancar que con el mensaje de una usuaria.
+    """
     try:
         async with engine.connect() as conn:
             await conn.execute(text("SELECT 1"))
@@ -62,3 +74,22 @@ async def check_database(engine: AsyncEngine) -> None:
             "No se puede conectar con PostgreSQL. ¿Está Docker Desktop abierto "
             "y la base arrancada (docker compose up -d)?"
         ) from exc
+
+    # Alembic guarda en la tabla alembic_version la última migración aplicada.
+    try:
+        async with engine.connect() as conn:
+            applied = await conn.scalar(text("SELECT version_num FROM alembic_version"))
+    except Exception:
+        applied = None  # la tabla no existe: la base nunca se ha migrado
+    expected = _latest_migration()
+    if applied != expected:
+        raise DatabaseUnavailableError(
+            f"La base de datos no está al día (aplicada: {applied}, última: {expected}). "
+            "Ejecuta: uv run alembic upgrade head"
+        )
+
+
+def _latest_migration() -> str | None:
+    """La última migración que existe en migrations/versions (la 'head')."""
+    config = AlembicConfig(str(_PROJECT_ROOT / "alembic.ini"))
+    return ScriptDirectory.from_config(config).get_current_head()

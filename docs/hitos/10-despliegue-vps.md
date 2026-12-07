@@ -122,6 +122,22 @@ Tests: 122 → **124**.
 - **Nginx solo publica dos rutas**: aunque la app tuviera otra ruta por error, no sería accesible desde fuera.
 - **Tu número de móvil** salía como ejemplo en los docs: cambiado por `34600000001` (sigue en el historial de git; el repo es privado).
 
+### Revisión final (revisor independiente)
+
+Sin críticos. Arreglados:
+1. **`stop_grace_period: 90s`**: con los 10 s por defecto, un deploy o reinicio mientras Kompai contesta perdía el mensaje (Meta ya tenía su 200 y no reenvía).
+2. **Guía: Docker sin `sudo`** comprobado en el paso 0, y aviso de no ejecutar los scripts con `sudo`.
+3. **Restaurar una copia** sin depender del alias opcional `kc`, con `gzip -t` y una copia de seguridad antes de borrar.
+4. **`default_server` de Nginx** comprobado antes de añadir el subdominio (podía cambiar qué web responde por IP o a nombres desconocidos).
+5. `backup.sh` borra la copia a medias si `pg_dump` falla · `deploy.sh` limpia imágenes viejas · huella de GitHub y puerto 8010 libre en la guía.
+
+Menores apuntados (sin arreglar):
+- Se guardan ~15 copias, no 14 (`-mtime +14`).
+- Las migraciones se aplican con la versión vieja aún en marcha: mantener migraciones que solo añaden.
+- El access log de Nginx guarda el `verify_token` de la verificación del webhook.
+- Los logs del contenedor van en UTC (la app usa bien `Europe/Madrid` para el modelo).
+- Actualizar de vez en cuando la imagen base: `docker compose ... build --pull app`.
+
 ### Pendiente (la usuaria, en el VPS)
 
 Seguir `deploy/README.md`, pasos 0-11.

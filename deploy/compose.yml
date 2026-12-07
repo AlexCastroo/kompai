@@ -61,6 +61,10 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    # Al parar (deploy, reinicio), Docker espera hasta 90 s antes de matar el proceso.
+    # Kompai responde 200 a Meta al instante y trabaja después (OpenAI puede tardar
+    # >10 s): con los 10 s por defecto, un mensaje a medias se perdería sin aviso.
+    stop_grace_period: 90s
     restart: unless-stopped
     logging: *logging
 

@@ -13,6 +13,8 @@ cd "$ROOT"
 umask 077   # las copias tienen datos personales: solo las lee tu usuario
 mkdir -p "$BACKUP_DIR"
 FILE="$BACKUP_DIR/kompai-$(date +%Y%m%d-%H%M).sql.gz"
+# Si pg_dump falla, borrar la copia a medias (tiene datos personales).
+trap 'rm -f "$FILE.part"' EXIT
 
 # pg_dump se ejecuta DENTRO del contenedor de Postgres (allí están usuario y base).
 # Se escribe primero en .part: si algo falla, no queda una copia a medias con nombre bueno.

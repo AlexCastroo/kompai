@@ -35,6 +35,8 @@ for _ in $(seq 1 30); do
   if curl -fsS http://127.0.0.1:8010/health > /dev/null; then
     echo "OK: Kompai responde en http://127.0.0.1:8010/health"
     compose ps
+    # Borra las imágenes viejas sin etiqueta (cada deploy deja una): el disco no se llena.
+    docker image prune -f > /dev/null
     exit 0
   fi
   sleep 2

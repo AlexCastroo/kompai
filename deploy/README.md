@@ -21,6 +21,14 @@ curl -4 -s ifconfig.me; echo
 **Qué hace:** pregunta a qué IP apunta el subdominio y cuál es la IP pública del VPS.
 **Deberías ver:** la misma IP en las dos líneas. Si no, espera unos minutos (el DNS tarda en propagarse).
 
+```bash
+docker ps > /dev/null && echo "docker sin sudo: OK"
+ss -ltn | grep ':8010 ' || echo "puerto 8010 libre: OK"
+```
+**Qué hace:** comprueba que tu usuario puede usar Docker **sin `sudo`** y que el puerto 8010 está libre.
+- Si `docker ps` da `permission denied`: `sudo usermod -aG docker $USER`, cierra la sesión SSH y vuelve a entrar. (Ojo: estar en el grupo `docker` equivale a ser root; es tu propio usuario, está bien.)
+- ⚠️ **Nunca ejecutes `deploy.sh` ni `backup.sh` con `sudo`**: como root no existe el alias de GitHub del paso 1 y los ficheros quedarían a nombre de root.
+
 ## 1. Deploy key: que el VPS pueda leer el repo privado
 
 ```bash
@@ -47,7 +55,7 @@ EOF
 chmod 600 ~/.ssh/config
 ssh -T github-kompai
 ```
-**Qué hace:** crea un "alias" `github-kompai` que usa esa clave. La primera vez pregunta si confías en GitHub: escribe `yes`.
+**Qué hace:** crea un "alias" `github-kompai` que usa esa clave. La primera vez pregunta si confías en GitHub: comprueba que la huella (fingerprint) que muestra es `SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU` (la publicada por GitHub) y escribe `yes`.
 **Deberías ver:** `Hi AlexCastroo/kompai! You've successfully authenticated, but GitHub does not provide shell access.`
 
 ## 2. Descargar el código
@@ -95,6 +103,14 @@ Rellena en `nano` (Ctrl+O guardar, Ctrl+X salir):
 **Deberías ver:** `OK: Kompai responde en http://127.0.0.1:8010/health` y dos contenedores, `kompai-prod-app-1` y `kompai-prod-db-1`.
 
 ## 5. Nginx: publicar el subdominio
+
+Primero, una comprobación para **no afectar a tus otras webs**:
+```bash
+sudo nginx -T 2>/dev/null | grep -n "default_server"
+```
+**Qué hace:** busca qué web es la "por defecto" (la que responde si alguien entra por la IP o con un nombre desconocido).
+- **Si sale alguna línea** con `listen 80 default_server` / `listen 443 ... default_server`: perfecto, sigue.
+- **Si no sale nada:** Nginx usa como "por defecto" el primer fichero por orden alfabético, y `kompai...` podría pasar delante de las demás. **Para y pregúntame** antes de seguir: se arregla marcando una de tus webs como `default_server`.
 
 ```bash
 sudo cp ~/kompai/deploy/nginx-kompai.conf /etc/nginx/sites-available/kompai.aceconnect.es
@@ -199,20 +215,25 @@ Truco: `echo "alias kc='docker compose -f ~/kompai/deploy/compose.yml --env-file
 
 ## Restaurar una copia
 
-⚠️ **Borra los datos actuales** de Kompai y pone los de la copia.
+⚠️ **Borra los datos actuales** de Kompai y pone los de la copia. Por eso, antes, se hace una copia de lo actual y se comprueba que el fichero a restaurar está entero.
 ```bash
 cd ~/kompai
-kc stop app
-kc exec -T db sh -c 'dropdb -U "$POSTGRES_USER" "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" "$POSTGRES_DB"'
-gzip -dc ~/kompai-backups/kompai-AAAAMMDD-HHMM.sql.gz | kc exec -T db sh -c 'psql -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
-kc start app
+C="docker compose -f deploy/compose.yml --env-file .env"
+COPIA=~/kompai-backups/kompai-AAAAMMDD-HHMM.sql.gz   # ← el fichero que quieres restaurar
+
+gzip -t "$COPIA" && echo "copia íntegra"   # si no dice "copia íntegra", NO sigas
+./deploy/backup.sh                         # red de seguridad: copia de lo que hay ahora
+$C stop app
+$C exec -T db sh -c 'dropdb -U "$POSTGRES_USER" "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" "$POSTGRES_DB"'
+gzip -dc "$COPIA" | $C exec -T db sh -c 'psql -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+$C start app
 ```
 
 ## Si algo falla
 
 | Síntoma | Mira |
 |---|---|
-| `deploy.sh` dice que Kompai no responde | `kc logs --tail 50 app`. Si dice "No se puede conectar con PostgreSQL", mira `kc ps` (¿está `db` healthy?) y los `POSTGRES_*` del `.env` |
+| `deploy.sh` dice que Kompai no responde | `docker compose -f deploy/compose.yml --env-file .env logs --tail 50 app`. Si dice "No se puede conectar con PostgreSQL", mira `... ps` (¿está `db` healthy?) y los `POSTGRES_*` del `.env` |
 | Compose: `falta X en .env` | Esa variable está vacía o no existe en `.env` |
 | `nginx -t` falla | No hagas `reload`; borra el enlace del paso 5 y revisa el fichero |
 | Meta no verifica el webhook | `curl https://kompai.aceconnect.es/health` debe dar ok; el token de verificación debe ser idéntico al del `.env` |

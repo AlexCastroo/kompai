@@ -66,7 +66,7 @@ En el log aparece `Application startup complete`.
 ## ① y ② — El mensaje entra (Meta o simulador)
 
 **Real:** la usuaria escribe al +1 555 184 6515 → Meta envía un `POST` a la URL del webhook a través de ngrok.
-**Simulado:** `uv run python -m scripts.simulate_message 34674154366 "Hola, ¿qué puedes hacer?"`
+**Simulado:** `uv run python -m scripts.simulate_message 34600000001 "Hola, ¿qué puedes hacer?"`
 
 En ambos casos llega esto:
 
@@ -81,7 +81,7 @@ X-Hub-Signature-256: sha256=9f2c...e1          ← HMAC del cuerpo con el App Se
       "messaging_product": "whatsapp",
       "metadata": { "phone_number_id": "1549..." },
       "messages": [{
-          "from": "34674154366",
+          "from": "34600000001",
           "id":   "wamid.SIMULATED.1795548426",
           "timestamp": "1795548426",
           "type": "text",
@@ -204,7 +204,7 @@ Authorization: Bearer EAA...                   ← WHATSAPP_ACCESS_TOKEN
 
 {
   "messaging_product": "whatsapp",
-  "to": "34674154366",
+  "to": "34600000001",
   "type": "text",
   "text": { "body": "¡Hola! Puedo ayudarte a..." }
 }

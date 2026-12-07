@@ -100,3 +100,10 @@ def test_instructions_explain_ids_come_from_the_list():
 
     assert "usa el id de la lista" in instructions
     assert "averigua su id con get_tasks" not in instructions
+
+
+def test_empty_list_is_trustworthy():
+    # Visto con token_lab: con la lista vacía, el modelo pedía get_tasks "por si acaso".
+    instructions = build_instructions(NOW, [])
+
+    assert "Si la lista dice «ninguna», no tiene nada pendiente" in instructions

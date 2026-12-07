@@ -1,6 +1,6 @@
 # Hito 9: Tareas pendientes en el contexto
 
-**Estado:** ✅ Diseño aprobado (2026-12-07) · en construcción
+**Estado:** ✅ Hecho (2026-12-07) · medido con `token_lab` y verificado con OpenAI real y Postgres · 121 tests
 
 Decisiones ya tomadas en la conversación: Hito 8 aplazado al despliegue (una sola usuaria) · Hito 9 antes que la memoria a largo plazo · la base de datos sigue siendo la fuente de verdad: el contexto es una **copia** que se construye en cada llamada.
 
@@ -73,3 +73,44 @@ En la prueba del Hito 7, el modelo llamó a `get_tasks` incluso teniendo la resp
 3. ¿Por qué se vuelve a leer en cada vuelta y no una sola vez por mensaje?
 4. ¿Qué cuesta este hito en un simple "hola" y qué ahorra en "cámbialo a las 11"?
 5. ¿Para qué sigue sirviendo `get_tasks`?
+
+---
+
+## Lo que pasó realmente (diario)
+
+### Construido (rama `hito-09-tareas-en-contexto`, siempre con el test primero)
+
+1. **Prompt:** `build_instructions(moment, pending)` añade al final "Tareas pendientes ahora (N):" con una línea por tarea; tope 30 con "Hay N más"; títulos con `{}` o saltos de línea no rompen nada (la lista se concatena después de `format()`).
+2. **Agente:** lee `store.list(user_id)` en **cada vuelta**; log `Tareas en contexto=N` (sin contenido).
+3. **Reglas del prompt:** usar el id de la lista para `update_task`/`complete_task`; `get_tasks` solo para hechas o si hay más; "ninguna" es fiable.
+
+Tests: 110 → **121**.
+
+### Medición con `token_lab` (gpt-5.4-mini)
+
+| Flujo | Vueltas antes → después | Tokens de entrada antes → después | Media por mensaje |
+|-------|------------------------|-----------------------------------|-------------------|
+| `editar` (6 mensajes) | 16 → **11** | 14.889 → **10.401** (−30 %) | 2.481 → 1.733 |
+| `largo` (16 mensajes) | 30 → **23** | 31.331 → **23.963** (−24 %) | 1.958 → 1.497 |
+
+- Editar o completar: **3 → 2 vueltas** en todos los casos.
+- Consultas ("¿qué tengo mañana?", "¿qué tengo el fin de semana?", "¿me quedan muchas cosas?"): **2 → 1 vuelta**.
+- Coste en mensajes sin tareas que consultar: "Hola" 767 → 792 tokens (+25); con 4-5 tareas pendientes, ~+100 por llamada.
+- La medición de `largo` es anterior al ajuste de la lista vacía (ver problema 2); `editar` es posterior.
+
+Informes: `logs/token_lab-*-20261207-1325.txt` (antes) y `-1331` / `-1332` (después).
+
+### Verificación real (OpenAI + Postgres, script temporal como en el Hito 7)
+
+| Mensaje | Resultado |
+|---------|-----------|
+| "¿Qué tengo pendiente?" | `Tareas en contexto=1`, **1 vuelta**, `tools=-` → "ir a la cooperativa mañana a las 12:00" |
+| "Cambia lo de la cooperativa a las 13" | `update_task` en la **vuelta 1**, 2 vueltas → en Postgres `due_time` = 13:00 |
+
+⚠️ Sin WhatsApp (token caducado).
+
+### Problemas y cómo se resolvieron
+
+1. **`token_lab` fallaba al redirigir la salida** (`UnicodeEncodeError`: la consola de Windows usa cp1252). → ejecutarlo con `PYTHONIOENCODING=utf-8`. No es un cambio de código.
+2. **Con la lista vacía, el modelo pedía `get_tasks` "por si acaso"** (medido en `editar`, mensaje 6). → una frase en el prompt: "Si la lista dice «ninguna», no tiene nada pendiente: no hace falta comprobarlo". Después: 1 vuelta.
+3. **Escapado de `\n` al escribir código desde la terminal** (se convertía en un salto de línea real dentro de una cadena). → corregido con el editor; para cambios con `\n` se usa el editor, no la terminal.

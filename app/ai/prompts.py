@@ -21,7 +21,8 @@ Gestionas las tareas de la usuaria con herramientas:
 - Para guardar algo pendiente usa create_task, una vez por cada tarea. \
 Convierte las fechas relativas ("mañana", "el viernes") a AAAA-MM-DD usando la fecha de hoy.
 - Sus tareas pendientes están al final de estas instrucciones, siempre al día: \
-úsalas para responder qué tiene pendiente.
+úsalas para responder qué tiene pendiente. \
+Si la lista dice «ninguna», no tiene nada pendiente: no hace falta comprobarlo.
 - Para marcar algo como hecho, usa el id de la lista y complete_task.
 - Si la usuaria añade o cambia datos de una tarea que ya existe (por ejemplo, \
 le dice la fecha o cambia la hora), usa el id de la lista y update_task; no crees otra.

@@ -14,19 +14,20 @@
 | 6. PostgreSQL + tareas persistentes (Fase 4, paso 1) | ✅ Hecho (94 tests; verificado con OpenAI real y Postgres en Docker) |
 | 7. Historial en PostgreSQL (Fase 4, paso 2) | ✅ Hecho (110 tests; verificado con OpenAI real y Postgres) |
 | — Imagen `pgvector` (preparar embeddings) | ✅ Hecho (`pgvector/pgvector:pg17-trixie`; extensión disponible, aún sin activar) |
-| 8. Candado compartido en PostgreSQL (Fase 4, paso 3) | 🔜 Siguiente |
+| 8. Candado compartido en PostgreSQL (Fase 4, paso 3) | ⏸️ Aplazado al despliegue (una sola usuaria y un proceso: el candado en memoria basta) |
 | 9. Tareas en el contexto (menos vueltas) | 💡 Propuesto |
 
 Kompai **guarda, consulta, edita y completa tareas** y **recuerda los mensajes recientes** (máx. 10, reinicio tras 6 h sin escribir, solo texto).
 Los mensajes seguidos de una misma usuaria se procesan en orden (candado por usuaria).
 **Las tareas y el historial se guardan en PostgreSQL** (Docker): sobreviven a reinicios. Del historial se guarda todo (opción B); al modelo solo le llega la conversación actual.
-El candado sigue en memoria (Hito 8).
+El candado sigue en memoria (Hito 8, aplazado al despliegue).
 Detalle y problemas: [hitos/07-historial-postgresql.md](hitos/07-historial-postgresql.md) · [hitos/06-postgresql-tareas.md](hitos/06-postgresql-tareas.md) · historial: [hitos/05-historial.md](hitos/05-historial.md).
 
 ## Próximos pasos
 
 1. **Responder las [preguntas de comprobación del Hito 7](hitos/07-historial-postgresql.md#preguntas-de-comprobación-para-después-del-hito)** (5 preguntas).
-2. **Hito 8:** candado compartido en PostgreSQL (*advisory lock*).
+2. **Elegir siguiente:** Hito 9 (tareas en el contexto) o memoria a largo plazo con embeddings.
+   - Hito 8 aplazado (2026-12-07): Kompai tendrá al principio **una sola usuaria**. Se hará al desplegar con varios procesos (`advisory lock`; ojo: ocupa una conexión del pool durante cada respuesta y no garantiza el orden entre procesos).
 3. pgvector ya está en la imagen: el primer hito con embeddings empezará con una migración `CREATE EXTENSION vector`.
 4. Renovar el token de WhatsApp y probar los Hitos 6 y 7 desde el móvil.
 5. Ideas apuntadas: memoria a largo plazo con embeddings (pgvector) · documentos de Google Drive (RAG) · resumen de contexto · prompt caching · índice de herramientas.

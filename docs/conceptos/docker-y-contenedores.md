@@ -36,7 +36,7 @@ docker compose down -v    # ⚠️ borrar también el volumen: se pierden todas 
 
 ## Dónde está en Kompai
 
-- `docker-compose.yml`: servicio `db`, puerto **solo en `127.0.0.1`** (no visible desde la red), volumen `kompai-pgdata`.
+- `docker-compose.yml`: servicio `db` con la imagen `pgvector/pgvector:pg17-trixie` (Postgres 17 + pgvector, desde el 07/12/2026), puerto **solo en `127.0.0.1`** (no visible desde la red), volumen `kompai-pgdata`.
 - Las credenciales salen del `.env` (`POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`).
 
 ## Errores típicos
@@ -44,4 +44,5 @@ docker compose down -v    # ⚠️ borrar también el volumen: se pierden todas 
 - **Docker Desktop cerrado:** `docker compose up` falla y la app no arranca ("¿Está Docker Desktop abierto…?").
 - **`env_file: .env`** en el compose: pasaría **todos** los secretos del `.env` (OpenAI, WhatsApp) al contenedor. Usamos `environment:` con solo las tres variables de Postgres.
 - **Publicar el puerto como `"5432:5432"`:** lo abre a toda la red local. Usamos `"127.0.0.1:5432:5432"`.
+- **Cambiar de imagen con un sistema operativo distinto** (visto al pasar a pgvector): `postgres:17` usa Debian 13 y `pgvector/pgvector:pg17` usa Debian 12. Postgres avisó `collation version mismatch (2.41 vs 2.36)`: las reglas para ordenar textos vienen del sistema (glibc), y los índices de texto construidos con unas reglas pueden fallar sin avisar si se leen con otras. → Usar la variante con el **mismo Debian** (`pg17-trixie`) y comprobar los índices con `amcheck` (`bt_index_check`). Antes de cambiar de imagen: **copia de seguridad** (`pg_dump`).
 - **Cambiar `POSTGRES_PASSWORD` con el volumen ya creado:** no tiene efecto (solo se usa al crear la base la primera vez).

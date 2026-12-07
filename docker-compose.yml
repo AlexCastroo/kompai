@@ -1,9 +1,13 @@
-# PostgreSQL para desarrollo (Hito 6).
+# PostgreSQL para desarrollo (Hito 6), con pgvector preparado para los embeddings.
 # Arrancar: docker compose up -d   ·   Parar: docker compose down
 # Los datos viven en el volumen "kompai-pgdata": borrar el contenedor NO los borra.
 services:
   db:
-    image: postgres:17
+    # Postgres 17 + extensión pgvector (embeddings: búsqueda por significado).
+    # Misma versión de Postgres que postgres:17 → mismo volumen.
+    # "-trixie" = mismo Debian (13) que postgres:17: así las reglas de ordenación
+    # de textos (collation, glibc 2.41) no cambian y los índices siguen siendo válidos.
+    image: pgvector/pgvector:pg17-trixie
     # Compose lee estas variables del .env, pero al contenedor solo le pasamos
     # estas tres (con env_file recibiría TODOS los secretos: OpenAI, WhatsApp...).
     environment:

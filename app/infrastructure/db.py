@@ -14,7 +14,7 @@ from pathlib import Path
 from alembic.config import Config as AlembicConfig
 from alembic.script import ScriptDirectory
 
-from sqlalchemy import Date, DateTime, Index, String, Text, Time, false, func, text
+from sqlalchemy import CheckConstraint, Date, DateTime, Index, String, Text, Time, false, func, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -40,6 +40,26 @@ class TaskRow(Base):
     done: Mapped[bool] = mapped_column(server_default=false())
     # La pone Postgres al insertar (con zona horaria).
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class MessageRow(Base):
+    """Un mensaje del historial (Hito 7). Se guardan todos (opción B): al modelo
+    solo le llegan los recientes, que elige PostgresConversationStore.recent()."""
+
+    __tablename__ = "messages"
+    __table_args__ = (
+        # La propia base rechaza cualquier otro rol (defensa extra además del tipo Role).
+        CheckConstraint("role IN ('user', 'assistant')", name="ck_messages_role"),
+        # La consulta es siempre "los últimos de esta usuaria".
+        Index("ix_messages_user_id_at", "user_id", "at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[str] = mapped_column(String)
+    role: Mapped[str] = mapped_column(String)
+    text: Mapped[str] = mapped_column(Text)
+    # La pone Kompai (no now() de Postgres): es la hora que usa la regla de las 6 h.
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 def make_engine(url: str) -> AsyncEngine:

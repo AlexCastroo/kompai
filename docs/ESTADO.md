@@ -1,6 +1,6 @@
 # Estado del proyecto (para retomar)
 
-**Última actualización:** 2026-12-07 · Hito 7 (historial en PostgreSQL) hecho
+**Última actualización:** 2026-12-07 · Hito 7 (historial en PostgreSQL) hecho y fusionado en `main`
 
 ## Dónde estamos
 

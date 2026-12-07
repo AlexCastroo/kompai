@@ -3,7 +3,7 @@
 import json
 
 import pytest
-from sqlalchemy import inspect
+from sqlalchemy import inspect, text
 
 from app.ai.tools import execute_tool
 from app.infrastructure.db import (
@@ -79,3 +79,17 @@ async def test_migration_creates_messages_table(pg_url):
     await engine.dispose()
 
     assert columns == {"id", "user_id", "role", "text", "at"}
+
+
+async def test_pgvector_extension_is_available(pg_url):
+    # Preparación para los embeddings: la imagen pgvector/pgvector trae la
+    # extensión "vector". Aún no se activa (CREATE EXTENSION): lo hará el primer
+    # hito que la use, con su migración.
+    engine = make_engine(pg_url)
+    async with engine.connect() as conn:
+        available = await conn.scalar(
+            text("SELECT count(*) FROM pg_available_extensions WHERE name = 'vector'")
+        )
+    await engine.dispose()
+
+    assert available == 1

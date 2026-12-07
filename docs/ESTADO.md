@@ -13,8 +13,8 @@
 | 5. Historial de conversación (+ `update_task`) | ✅ Hecho (verificado con OpenAI real y por WhatsApp; 74 tests) |
 | 6. PostgreSQL + tareas persistentes (Fase 4, paso 1) | ✅ Hecho (94 tests; verificado con OpenAI real y Postgres en Docker) |
 | 7. Historial en PostgreSQL (Fase 4, paso 2) | ✅ Hecho (110 tests; verificado con OpenAI real y Postgres) |
-| — Imagen `pgvector` (preparar embeddings) | 🔜 Siguiente (paso pequeño) |
-| 8. Candado compartido en PostgreSQL (Fase 4, paso 3) | 🔜 Pendiente |
+| — Imagen `pgvector` (preparar embeddings) | ✅ Hecho (`pgvector/pgvector:pg17-trixie`; extensión disponible, aún sin activar) |
+| 8. Candado compartido en PostgreSQL (Fase 4, paso 3) | 🔜 Siguiente |
 | 9. Tareas en el contexto (menos vueltas) | 💡 Propuesto |
 
 Kompai **guarda, consulta, edita y completa tareas** y **recuerda los mensajes recientes** (máx. 10, reinicio tras 6 h sin escribir, solo texto).
@@ -26,8 +26,8 @@ Detalle y problemas: [hitos/07-historial-postgresql.md](hitos/07-historial-postg
 ## Próximos pasos
 
 1. **Responder las [preguntas de comprobación del Hito 7](hitos/07-historial-postgresql.md#preguntas-de-comprobación-para-después-del-hito)** (5 preguntas).
-2. **Imagen `pgvector`:** cambiar `postgres:17` → `pgvector/pgvector:pg17` (mismo volumen) para preparar los embeddings.
-3. **Hito 8:** candado compartido en PostgreSQL (*advisory lock*).
+2. **Hito 8:** candado compartido en PostgreSQL (*advisory lock*).
+3. pgvector ya está en la imagen: el primer hito con embeddings empezará con una migración `CREATE EXTENSION vector`.
 4. Renovar el token de WhatsApp y probar los Hitos 6 y 7 desde el móvil.
 5. Ideas apuntadas: memoria a largo plazo con embeddings (pgvector) · documentos de Google Drive (RAG) · resumen de contexto · prompt caching · índice de herramientas.
 
@@ -61,7 +61,7 @@ uv run fastapi dev                  # si dice "No se puede conectar con PostgreS
 ngrok http 127.0.0.1:8000 --url=congruent-rene-unfletched.ngrok-free.dev
 
 # Terminal 3: pruebas
-uv run pytest                                                         # 110 tests (algunos con Postgres; sin Docker se saltan)
+uv run pytest                                                         # 111 tests (algunos con Postgres; sin Docker se saltan)
 uv run python -m scripts.ask_ai                                       # agente en modo conversación
 uv run python -m scripts.simulate_message <tu_numero_sin_+> "Hola"    # flujo completo → móvil
 ```

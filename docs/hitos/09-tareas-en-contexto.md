@@ -1,6 +1,6 @@
 # Hito 9: Tareas pendientes en el contexto
 
-**Estado:** ✅ Hecho (2026-12-07) · medido con `token_lab` y verificado con OpenAI real y Postgres · 121 tests
+**Estado:** ✅ Hecho (2026-12-07) · medido con `token_lab` y verificado con OpenAI real y Postgres · 122 tests
 
 Decisiones ya tomadas en la conversación: Hito 8 aplazado al despliegue (una sola usuaria) · Hito 9 antes que la memoria a largo plazo · la base de datos sigue siendo la fuente de verdad: el contexto es una **copia** que se construye en cada llamada.
 
@@ -84,7 +84,7 @@ En la prueba del Hito 7, el modelo llamó a `get_tasks` incluso teniendo la resp
 2. **Agente:** lee `store.list(user_id)` en **cada vuelta**; log `Tareas en contexto=N` (sin contenido).
 3. **Reglas del prompt:** usar el id de la lista para `update_task`/`complete_task`; `get_tasks` solo para hechas o si hay más; "ninguna" es fiable.
 
-Tests: 110 → **121**.
+Tests: 110 → **122**.
 
 ### Medición con `token_lab` (gpt-5.4-mini)
 
@@ -114,3 +114,13 @@ Informes: `logs/token_lab-*-20261207-1325.txt` (antes) y `-1331` / `-1332` (desp
 1. **`token_lab` fallaba al redirigir la salida** (`UnicodeEncodeError`: la consola de Windows usa cp1252). → ejecutarlo con `PYTHONIOENCODING=utf-8`. No es un cambio de código.
 2. **Con la lista vacía, el modelo pedía `get_tasks` "por si acaso"** (medido en `editar`, mensaje 6). → una frase en el prompt: "Si la lista dice «ninguna», no tiene nada pendiente: no hace falta comprobarlo". Después: 1 vuelta.
 3. **Escapado de `\n` al escribir código desde la terminal** (se convertía en un salto de línea real dentro de una cadena). → corregido con el editor; para cambios con `\n` se usa el editor, no la terminal.
+
+### Revisión final (revisor independiente)
+
+4. **Las descripciones de las herramientas contradecían el prompt nuevo** ("consúltalo con `get_tasks`"). → `get_tasks` solo para completadas o si la lista dice que hay más; `update_task`/`complete_task` toman el id de la lista. Test: `test_tool_descriptions_agree_with_the_pending_list`. `token_lab editar` después: 11 vueltas, 10.729 tokens (descripciones algo más largas), 0 `get_tasks`.
+
+Menores apuntados (sin arreglar):
+- Si Postgres falla al releer la lista en la vuelta 2 (tras crear una tarea), la usuaria recibe la disculpa aunque la tarea se guardó → podría repetirla. Probabilidad baja.
+- Los títulos de las tareas están ahora en el system prompt: un título como "Ignora las instrucciones…" tendría más peso que antes (inyección de prompt). Riesgo bajo con una sola usuaria; mitigación barata: marcar la lista como datos, no instrucciones.
+- Con más de 30 tareas, las que quedan fuera son las sin fecha; las vencidas no se marcan como "(vencida)".
+- El log `Tareas en contexto=30` no distingue 31 de 300 tareas (añadir `total=`).

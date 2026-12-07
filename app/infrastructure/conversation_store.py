@@ -1,7 +1,7 @@
 import logging
 from datetime import UTC, datetime, timedelta
 
-from app.domain.conversation import ChatMessage, Role
+from app.domain.conversation import ChatMessage
 
 logger = logging.getLogger(__name__)
 
@@ -15,8 +15,8 @@ class InMemoryConversationStore:
       empieza de cero. Se mide desde el último mensaje (no desde el primero)
       para que una conversación activa no pierda su principio a mitad.
 
-    ⚠️ Temporal (Hito 5): si se reinicia el servidor, el historial se pierde.
-    En la Fase 4 se sustituirá por un almacén con PostgreSQL con estos mismos métodos.
+    Se pierde al reiniciar: la app usa PostgresConversationStore (Hito 7).
+    Este se queda para los tests rápidos y los scripts (ask_ai, token_lab).
     """
 
     def __init__(self, max_messages: int, idle: timedelta) -> None:
@@ -28,7 +28,7 @@ class InMemoryConversationStore:
     def max_messages(self) -> int:
         return self._max_messages
 
-    def recent(self, user_id: str, now: datetime) -> list[ChatMessage]:
+    async def recent(self, user_id: str, now: datetime) -> list[ChatMessage]:
         """Mensajes recientes en orden cronológico (una copia)."""
         messages = self._messages.get(user_id, [])
         # Restamos en UTC: con la misma zona horaria, Python resta la hora del reloj
@@ -39,8 +39,8 @@ class InMemoryConversationStore:
             return []
         return list(messages)
 
-    def add(self, user_id: str, role: Role, text: str, at: datetime) -> None:
-        messages = self._messages.setdefault(user_id, [])
-        messages.append(ChatMessage(role=role, text=text, at=at))
+    async def add_messages(self, user_id: str, messages: list[ChatMessage]) -> None:
+        stored = self._messages.setdefault(user_id, [])
+        stored.extend(messages)
         # Descartamos los más viejos: el almacén nunca guarda más del tope.
-        del messages[: -self._max_messages]
+        del stored[: -self._max_messages]

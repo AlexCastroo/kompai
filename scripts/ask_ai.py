@@ -63,7 +63,7 @@ async def main(text: str | None, show_prompt: bool) -> None:
             answer = await agent.reply(LOCAL_USER, message)
             # En el servidor lo hace handle_message tras enviar por WhatsApp;
             # aquí la respuesta "llega" al imprimirla.
-            agent.remember(LOCAL_USER, message, answer)
+            await agent.remember(LOCAL_USER, message, answer)
             print(f"\nKOMPAI: {answer}\n")
             pending = await store.list(LOCAL_USER, include_done=True)
             print(f"[almacén: {len(pending)} tarea(s)]")
@@ -71,7 +71,7 @@ async def main(text: str | None, show_prompt: bool) -> None:
                 mark = "x" if t.done else " "
                 when = " ".join(filter(None, [str(t.due_date or ""), str(t.due_time or "")[:5]]))
                 print(f"  [{mark}] #{t.id} {t.title}" + (f" ({when})" if when else ""))
-            history = conversations.recent(LOCAL_USER, datetime.now(ZoneInfo(settings.timezone)))
+            history = await conversations.recent(LOCAL_USER, datetime.now(ZoneInfo(settings.timezone)))
             print(f"[historial: {len(history)} mensaje(s)]")
             print()
 

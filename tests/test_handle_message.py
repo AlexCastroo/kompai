@@ -37,7 +37,7 @@ class FakeResponder:
             raise RuntimeError("OpenAI caído")
         return self.answer
 
-    def remember(self, user_id: str, text: str, answer: str) -> None:
+    async def remember(self, user_id: str, text: str, answer: str) -> None:
         self.remembered.append((user_id, text, answer))
 
 
@@ -102,7 +102,7 @@ class SlowResponder:
             raise RuntimeError("OpenAI caído")
         return f"R: {text}"
 
-    def remember(self, user_id: str, text: str, answer: str) -> None:
+    async def remember(self, user_id: str, text: str, answer: str) -> None:
         pass
 
 
@@ -187,3 +187,21 @@ async def test_non_text_message_is_not_remembered():
     await handle_message(audio, FakeSender(), responder, UserLocks())
 
     assert responder.remembered == []
+
+
+@pytest.mark.anyio
+async def test_history_save_failure_is_logged_and_ignored(caplog):
+    # El historial se guarda DESPUÉS de enviar: si Postgres falla ahí, la usuaria
+    # ya tiene su respuesta. Se registra (sin contenido) y no se propaga.
+    class FailingRemember(FakeResponder):
+        async def remember(self, user_id, text, answer):
+            raise ConnectionError("Postgres caído")
+
+    sender = FakeSender()
+    await handle_message(
+        text_message("Hola secreto"), sender, FailingRemember(answer="¡Hola!"), UserLocks()
+    )
+
+    assert sender.sent == [("34600111222", "¡Hola!")]  # la usuaria tiene su respuesta
+    assert "No se pudo guardar el historial" in caplog.text
+    assert "Hola secreto" not in caplog.text

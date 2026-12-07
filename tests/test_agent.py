@@ -14,6 +14,7 @@ import pytest
 from openai.types.responses import ResponseFunctionToolCall
 
 from app.ai.agent import Agent, EmptyResponseError, TooManyTurnsError
+from app.domain.conversation import ChatMessage
 from app.infrastructure.conversation_store import InMemoryConversationStore
 from app.infrastructure.task_store import InMemoryTaskStore
 
@@ -175,12 +176,12 @@ async def test_empty_final_answer_raises():
 # --- Historial de conversación (Hito 5) ---
 
 
-def history_with_cooperativa() -> InMemoryConversationStore:
+async def history_with_cooperativa() -> InMemoryConversationStore:
     conversations = new_history()
-    conversations.add(
-        ANA, "user", "Mañana a las 12 voy a la cooperativa", datetime(2026, 11, 24, 8, 0, tzinfo=MADRID)
-    )
-    conversations.add(ANA, "assistant", "Apuntado ✅", datetime(2026, 11, 24, 8, 1, tzinfo=MADRID))
+    await conversations.add_messages(ANA, [
+        ChatMessage("user", "Mañana a las 12 voy a la cooperativa", datetime(2026, 11, 24, 8, 0, tzinfo=MADRID)),
+        ChatMessage("assistant", "Apuntado ✅", datetime(2026, 11, 24, 8, 1, tzinfo=MADRID)),
+    ])
     return conversations
 
 
@@ -188,7 +189,7 @@ def history_with_cooperativa() -> InMemoryConversationStore:
 async def test_history_goes_before_the_new_message():
     script = ScriptedResponses(model_turn(text="A las 12 😊"))
 
-    agent = make_agent(script, InMemoryTaskStore(), conversations=history_with_cooperativa())
+    agent = make_agent(script, InMemoryTaskStore(), conversations=await history_with_cooperativa())
     await agent.reply(ANA, "¿y a qué hora era?")
 
     assert script.calls[0]["input"] == [
@@ -207,16 +208,17 @@ async def test_reply_does_not_save_history_by_itself():
 
     await make_agent(script, InMemoryTaskStore(), conversations=conversations).reply(ANA, "Hola")
 
-    assert conversations.recent(ANA, AFTER) == []
+    assert await conversations.recent(ANA, AFTER) == []
 
 
-def test_remember_saves_the_exchange():
+@pytest.mark.anyio
+async def test_remember_saves_the_exchange():
     conversations = new_history()
     agent = make_agent(ScriptedResponses(), InMemoryTaskStore(), conversations=conversations)
 
-    agent.remember(ANA, "Hola", "¡Hola!")
+    await agent.remember(ANA, "Hola", "¡Hola!")
 
-    saved = conversations.recent(ANA, AFTER)
+    saved = await conversations.recent(ANA, AFTER)
     assert [(m.role, m.text) for m in saved] == [("user", "Hola"), ("assistant", "¡Hola!")]
 
 
@@ -235,10 +237,10 @@ async def test_tool_calls_are_not_saved_in_history():
 
     agent = make_agent(script, InMemoryTaskStore(), conversations=conversations)
     answer = await agent.reply(ANA, "Mañana tengo que ir a Correos")
-    agent.remember(ANA, "Mañana tengo que ir a Correos", answer)
+    await agent.remember(ANA, "Mañana tengo que ir a Correos", answer)
 
     # Solo el texto: ni la petición de herramienta ni su resultado.
-    saved = conversations.recent(ANA, AFTER)
+    saved = await conversations.recent(ANA, AFTER)
     assert [(m.role, m.text) for m in saved] == [
         ("user", "Mañana tengo que ir a Correos"),
         ("assistant", "Apuntado ✅ Mañana: ir a Correos"),
@@ -253,7 +255,7 @@ async def test_nothing_is_saved_when_the_ai_fails():
     with pytest.raises(EmptyResponseError):
         await make_agent(script, InMemoryTaskStore(), conversations=conversations).reply(ANA, "Hola")
 
-    assert conversations.recent(ANA, AFTER) == []
+    assert await conversations.recent(ANA, AFTER) == []
 
 
 @pytest.mark.anyio
@@ -261,7 +263,7 @@ async def test_history_size_is_logged_without_content(caplog):
     caplog.set_level(logging.INFO)
     script = ScriptedResponses(model_turn(text="Vale"))
 
-    agent = make_agent(script, InMemoryTaskStore(), conversations=history_with_cooperativa())
+    agent = make_agent(script, InMemoryTaskStore(), conversations=await history_with_cooperativa())
     await agent.reply(ANA, "secreto")
 
     assert "Historial mensajes=2 tope=no" in caplog.text

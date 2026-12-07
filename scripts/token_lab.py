@@ -202,10 +202,10 @@ async def main(flow: str, detail: bool) -> None:
         out(f"Historial: máx. {settings.history_max_messages} mensajes · reinicio tras {settings.history_idle_hours} h")
 
         for n, text in enumerate(messages, start=1):
-            history_before = len(conversations.recent(LOCAL_USER, datetime.now(tz)))
+            history_before = len(await conversations.recent(LOCAL_USER, datetime.now(tz)))
             start = len(recorder.responses.turns)
             answer = await agent.reply(LOCAL_USER, text)
-            agent.remember(LOCAL_USER, text, answer)  # como handle_message tras enviar
+            await agent.remember(LOCAL_USER, text, answer)  # como handle_message tras enviar
             turns = recorder.responses.turns[start:]
 
             out()

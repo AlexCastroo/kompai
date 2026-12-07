@@ -15,12 +15,13 @@ El modelo no recuerda nada por sí mismo (ver [modelos de lenguaje](modelos-de-l
 ```
 ┌─────────────────────────────────────────────────────────┐
 │ System prompt: quién es Kompai, reglas, fecha y hora     │  ← Hito 3 ✅
+│   … y al final: tareas pendientes ahora (máx. 30)       │  ← Hito 9 ✅ (leídas de Postgres en cada vuelta)
 ├─────────────────────────────────────────────────────────┤
 │ Herramientas disponibles (descripciones)                 │  ← Hito 4 ✅
 ├─────────────────────────────────────────────────────────┤
-│ Datos de la usuaria: nombre, preferencias…               │  ← memoria a largo plazo (Fase 4)
+│ Datos de la usuaria: nombre, preferencias…               │  ← memoria a largo plazo (pendiente)
 ├─────────────────────────────────────────────────────────┤
-│ Historial reciente de la conversación                    │  ← memoria a corto plazo (Hito 5 ✅)
+│ Historial reciente de la conversación                    │  ← memoria a corto plazo (Hitos 5 y 7 ✅)
 ├─────────────────────────────────────────────────────────┤
 │ Mensaje actual                                           │  ← Hito 3 ✅
 ├─────────────────────────────────────────────────────────┤
@@ -28,6 +29,22 @@ El modelo no recuerda nada por sí mismo (ver [modelos de lenguaje](modelos-de-l
 └─────────────────────────────────────────────────────────┘
         Todo esto cuesta tokens → hay que elegir qué entra
 ```
+
+### Datos inyectados frente a herramientas (Hito 9)
+
+Hay dos formas de que el modelo vea datos de la base:
+
+| | Herramienta (`get_tasks`) | Inyectados en el prompt |
+|---|---|---|
+| Quién los lee | El modelo los **pide** | Python los pone **antes** de llamar |
+| Coste | Una **vuelta entera** más (~1.000 tokens) | ~15-25 tokens por tarea en **todas** las llamadas |
+| Cuándo conviene | Datos que se usan poco o que son muchos (tareas hechas, búsquedas) | Datos pequeños que se usan casi siempre (tareas pendientes) |
+
+En Kompai las pendientes se inyectan y `get_tasks` queda para las hechas. Medido con `token_lab`: −24 % a −30 % de tokens y editar en 2 vueltas en vez de 3.
+
+- **Lo variable, al final:** la lista cambia en cada llamada; la parte fija va delante para que, cuando el prompt pase de ~1.024 tokens, OpenAI pueda reutilizarla (*prompt caching*).
+- **El contexto es una copia:** la fuente de verdad sigue siendo la base de datos; el prompt se reconstruye en cada vuelta.
+- **Error típico:** una lista vacía puede hacer que el modelo desconfíe y compruebe con la herramienta. Hay que decirle explícitamente que "ninguna" es fiable.
 
 ### Tipos de "memoria"
 

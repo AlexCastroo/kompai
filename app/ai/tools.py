@@ -59,8 +59,9 @@ TOOL_DEFINITIONS: list[dict] = [
         "type": "function",
         "name": "get_tasks",
         "description": (
-            "Consulta las tareas de la usuaria. Úsala para responder qué tiene "
-            "pendiente o para averiguar el id de una tarea antes de completarla."
+            "Consulta las tareas de la usuaria. Las pendientes ya están en la lista "
+            "del final de tus instrucciones: úsala solo para tareas ya completadas "
+            "o si esa lista dice que hay más."
         ),
         "parameters": {
             "type": "object",
@@ -83,8 +84,8 @@ TOOL_DEFINITIONS: list[dict] = [
         "type": "function",
         "name": "complete_task",
         "description": (
-            "Marca una tarea como hecha. Necesita su id: si no lo conoces, "
-            "consúltalo antes con get_tasks."
+            "Marca una tarea como hecha. Necesita su id: tómalo de la lista de tareas "
+            "pendientes de tus instrucciones (o de get_tasks si no aparece en ella)."
         ),
         "parameters": {
             "type": "object",
@@ -102,7 +103,8 @@ TOOL_DEFINITIONS: list[dict] = [
         "description": (
             "Cambia datos de una tarea que YA existe (por ejemplo, añadirle la fecha "
             "o cambiar la hora). Úsala en vez de create_task cuando la usuaria se "
-            "refiere a una tarea ya apuntada. Necesita su id: consúltalo con get_tasks. "
+            "refiere a una tarea ya apuntada. Necesita su id: tómalo de la lista de tareas "
+            "pendientes de tus instrucciones (o de get_tasks si no aparece en ella). "
             "Envía null en los campos que no cambian."
         ),
         "parameters": {

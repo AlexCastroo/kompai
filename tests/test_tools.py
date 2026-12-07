@@ -187,3 +187,15 @@ async def test_update_task_without_changes_fails():
 
     assert result["ok"] is False
     assert result["error"] == "No hay nada que cambiar: indica al menos un campo"
+
+
+def test_tool_descriptions_agree_with_the_pending_list():
+    # Hito 9: el prompt dice "usa el id de la lista". Si las descripciones siguieran
+    # diciendo "consúltalo con get_tasks", el modelo recibiría órdenes contradictorias.
+    descriptions = {tool["name"]: tool["description"] for tool in TOOL_DEFINITIONS}
+
+    for name in ("complete_task", "update_task"):
+        assert "lista de tareas pendientes" in descriptions[name]
+        assert "consúltalo" not in descriptions[name]
+    assert "ya completadas" in descriptions["get_tasks"]
+    assert "qué tiene pendiente" not in descriptions["get_tasks"]

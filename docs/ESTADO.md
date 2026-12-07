@@ -1,6 +1,6 @@
 # Estado del proyecto (para retomar)
 
-**Última actualización:** 2026-12-07 · Hito 7 (historial en PostgreSQL) hecho y fusionado en `main`
+**Última actualización:** 2026-12-07 · Hito 9 (tareas en el contexto) hecho
 
 ## Dónde estamos
 
@@ -15,9 +15,9 @@
 | 7. Historial en PostgreSQL (Fase 4, paso 2) | ✅ Hecho (110 tests; verificado con OpenAI real y Postgres) |
 | — Imagen `pgvector` (preparar embeddings) | ✅ Hecho (`pgvector/pgvector:pg17-trixie`; extensión disponible, aún sin activar) |
 | 8. Candado compartido en PostgreSQL (Fase 4, paso 3) | ⏸️ Aplazado al despliegue (una sola usuaria y un proceso: el candado en memoria basta) |
-| 9. Tareas en el contexto (menos vueltas) | 💡 Propuesto |
+| 9. Tareas en el contexto (menos vueltas) | ✅ Hecho (−24 a −30 % de tokens; editar en 2 vueltas, consultar en 1) |
 
-Kompai **guarda, consulta, edita y completa tareas** y **recuerda los mensajes recientes** (máx. 10, reinicio tras 6 h sin escribir, solo texto).
+Kompai **guarda, consulta, edita y completa tareas** (ve las pendientes sin pedirlas) y **recuerda los mensajes recientes** (máx. 10, reinicio tras 6 h sin escribir, solo texto).
 Los mensajes seguidos de una misma usuaria se procesan en orden (candado por usuaria).
 **Las tareas y el historial se guardan en PostgreSQL** (Docker): sobreviven a reinicios. Del historial se guarda todo (opción B); al modelo solo le llega la conversación actual.
 El candado sigue en memoria (Hito 8, aplazado al despliegue).
@@ -26,7 +26,7 @@ Detalle y problemas: [hitos/07-historial-postgresql.md](hitos/07-historial-postg
 ## Próximos pasos
 
 1. **Responder las [preguntas de comprobación del Hito 7](hitos/07-historial-postgresql.md#preguntas-de-comprobación-para-después-del-hito)** (5 preguntas).
-2. **Elegir siguiente:** Hito 9 (tareas en el contexto) o memoria a largo plazo con embeddings.
+2. **Siguiente:** memoria a largo plazo con embeddings (primer uso de pgvector).
    - Hito 8 aplazado (2026-12-07): Kompai tendrá al principio **una sola usuaria**. Se hará al desplegar con varios procesos (`advisory lock`; ojo: ocupa una conexión del pool durante cada respuesta y no garantiza el orden entre procesos).
 3. pgvector ya está en la imagen: el primer hito con embeddings empezará con una migración `CREATE EXTENSION vector`.
 4. Renovar el token de WhatsApp y probar los Hitos 6 y 7 desde el móvil.
@@ -40,7 +40,7 @@ Detalle y problemas: [hitos/07-historial-postgresql.md](hitos/07-historial-postg
 - [Contexto y memoria](conceptos/contexto-y-memoria.md) y [concurrencia y candados](conceptos/concurrencia-y-candados.md): los conceptos del Hito 5.
 - [Resumen de contexto](conceptos/resumen-de-contexto.md): la alternativa que dejamos para más adelante.
 - Código, por orden de lectura: `app/infrastructure/conversation_store.py` → `app/application/user_locks.py` → `app/application/handle_message.py` → `app/ai/agent.py`.
-- Medir tokens: `uv run python -m scripts.token_lab --flujo largo` (o `--flujo editar`, `--detalle`). Informes en `logs/`.
+- Medir tokens (en PowerShell/Git Bash, con `PYTHONIOENCODING=utf-8` si se redirige la salida): `uv run python -m scripts.token_lab --flujo largo` (o `--flujo editar`, `--detalle`). Informes en `logs/`.
 
 ## Cosas pendientes fuera del código
 
@@ -62,7 +62,7 @@ uv run fastapi dev                  # si dice "No se puede conectar con PostgreS
 ngrok http 127.0.0.1:8000 --url=congruent-rene-unfletched.ngrok-free.dev
 
 # Terminal 3: pruebas
-uv run pytest                                                         # 111 tests (algunos con Postgres; sin Docker se saltan)
+uv run pytest                                                         # 122 tests (algunos con Postgres; sin Docker se saltan)
 uv run python -m scripts.ask_ai                                       # agente en modo conversación
 uv run python -m scripts.simulate_message <tu_numero_sin_+> "Hola"    # flujo completo → móvil
 ```

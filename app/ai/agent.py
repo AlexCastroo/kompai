@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 
 from openai import AsyncOpenAI
 
-from app.ai.prompts import build_instructions
+from app.ai.prompts import MAX_TASKS_IN_CONTEXT, build_instructions
 from app.ai.tools import TOOL_DEFINITIONS, execute_tool
 from app.domain.conversation import ChatMessage, ConversationStore
 from app.domain.tasks import TaskStore
@@ -60,7 +60,6 @@ class Agent:
 
     async def reply(self, user_id: str, text: str) -> str:
         now = self._now(self._tz)  # una sola vez: instrucciones, historial y al guardar
-        instructions = build_instructions(now)
 
         # Memoria a corto plazo: los mensajes recientes (solo texto), ya recortados
         # por el almacén (tope de mensajes y reinicio por inactividad).
@@ -78,6 +77,15 @@ class Agent:
         conversation.append({"role": "user", "content": text})
 
         for turn in range(1, self._max_turns + 1):
+            # Tareas pendientes en el contexto (Hito 9): se leen de la base en CADA
+            # vuelta, así lo creado o cambiado en la vuelta anterior ya aparece.
+            # El modelo se ahorra pedir get_tasks (una vuelta entera menos).
+            pending = await self._store.list(user_id)
+            if turn == 1:
+                # Solo el número, nunca el contenido (datos personales).
+                logger.info("Tareas en contexto=%d", min(len(pending), MAX_TASKS_IN_CONTEXT))
+            instructions = build_instructions(now, pending)
+
             started = time.perf_counter()
             response = await self._client.responses.create(
                 model=self._model,

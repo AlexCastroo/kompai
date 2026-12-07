@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Actualiza Kompai en el VPS: descarga el código, construye, migra y reinicia.
-# Uso (desde cualquier carpeta):  ~/kompai/deploy/deploy.sh
+# Uso (desde cualquier carpeta):  /opt/kompai/deploy/deploy.sh
 set -euo pipefail   # parar en el primer error, variable sin definir o fallo en una tubería
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

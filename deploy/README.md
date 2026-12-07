@@ -1,6 +1,6 @@
 # Desplegar Kompai en el VPS — guía paso a paso
 
-Para: `kompai.aceconnect.es` en el VPS Ubuntu 24.04 (usuario `uasalex`), con el Nginx y el Docker que ya tiene.
+Para: `kompai.aceconnect.es` en el VPS Ubuntu 24.04 (usuario `uasalex`), con el Nginx y el Docker que ya tiene. El código vive en **`/opt/kompai`** (la carpeta habitual para apps añadidas al servidor); las copias, en `~/kompai-backups`.
 Diseño y porqués: [`docs/hitos/10-despliegue-vps.md`](../docs/hitos/10-despliegue-vps.md).
 
 ```
@@ -61,15 +61,20 @@ ssh -T github-kompai
 ## 2. Descargar el código
 
 ```bash
-git clone git@github-kompai:AlexCastroo/kompai.git ~/kompai
-cd ~/kompai && git log --oneline -1
+sudo mkdir /opt/kompai
+sudo chown uasalex:uasalex /opt/kompai
+git clone git@github-kompai:AlexCastroo/kompai.git /opt/kompai
+cd /opt/kompai && git log --oneline -1
 ```
+**Qué hace:** `/opt` es de root: con `sudo` se crea **solo la carpeta vacía** y se le da a tu usuario. El `git clone` va **sin `sudo`**, así todo queda a nombre de `uasalex` y `git pull` / `deploy.sh` funcionan sin permisos especiales.
 **Deberías ver:** el último commit de `main`.
+
+⚠️ Desde aquí, **nada con `sudo` dentro de `/opt/kompai`** (solo los pasos de Nginx y Certbot llevan `sudo`).
 
 ## 3. Los secretos (`.env`)
 
 ```bash
-cd ~/kompai
+cd /opt/kompai
 cp .env.example .env
 chmod 600 .env
 echo "POSTGRES_PASSWORD: $(openssl rand -hex 24)"
@@ -97,7 +102,7 @@ Rellena en `nano` (Ctrl+O guardar, Ctrl+X salir):
 ## 4. Primer despliegue
 
 ```bash
-~/kompai/deploy/deploy.sh
+/opt/kompai/deploy/deploy.sh
 ```
 **Qué hace (5 pasos):** `git pull` → construye la imagen (la primera vez, unos minutos con 1 CPU) → arranca Postgres y crea las tablas (`alembic upgrade head`) → arranca Kompai → comprueba `/health`.
 **Deberías ver:** `OK: Kompai responde en http://127.0.0.1:8010/health` y dos contenedores, `kompai-prod-app-1` y `kompai-prod-db-1`.
@@ -113,7 +118,7 @@ sudo nginx -T 2>/dev/null | grep -n "default_server"
 - **Si no sale nada:** Nginx usa como "por defecto" el primer fichero por orden alfabético, y `kompai...` podría pasar delante de las demás. **Para y pregúntame** antes de seguir: se arregla marcando una de tus webs como `default_server`.
 
 ```bash
-sudo cp ~/kompai/deploy/nginx-kompai.conf /etc/nginx/sites-available/kompai.aceconnect.es
+sudo cp /opt/kompai/deploy/nginx-kompai.conf /etc/nginx/sites-available/kompai.aceconnect.es
 sudo ln -s /etc/nginx/sites-available/kompai.aceconnect.es /etc/nginx/sites-enabled/
 sudo nginx -t
 ```
@@ -161,8 +166,8 @@ business.facebook.com → **Configuración del negocio**:
 
 En el VPS:
 ```bash
-nano ~/kompai/.env          # sustituye WHATSAPP_ACCESS_TOKEN
-~/kompai/deploy/deploy.sh   # Compose ve que cambió la variable y recrea el contenedor
+nano /opt/kompai/.env          # sustituye WHATSAPP_ACCESS_TOKEN
+/opt/kompai/deploy/deploy.sh   # Compose ve que cambió la variable y recrea el contenedor
 ```
 
 ## 9. Prueba desde el móvil
@@ -170,7 +175,7 @@ nano ~/kompai/.env          # sustituye WHATSAPP_ACCESS_TOKEN
 Escribe al número de prueba de Meta: **"Apúntame ir al médico mañana a las 10"**.
 
 ```bash
-cd ~/kompai
+cd /opt/kompai
 docker compose -f deploy/compose.yml --env-file .env logs --tail 20 app
 ```
 **Deberías ver:** la respuesta en WhatsApp, y en el log `Agente vuelta=1 ... tools=['create_task']` y `Herramienta create_task ok=True`.
@@ -183,12 +188,12 @@ docker compose -f deploy/compose.yml --env-file .env exec db sh -c 'psql -U "$PO
 ## 10. Copias de seguridad diarias
 
 ```bash
-~/kompai/deploy/backup.sh
+/opt/kompai/deploy/backup.sh
 crontab -e
 ```
 **Qué hace:** primero una copia a mano (deberías ver `copia OK: /home/uasalex/kompai-backups/kompai-....sql.gz`). Después abre tu `crontab`; añade esta línea al final:
 ```
-30 3 * * * $HOME/kompai/deploy/backup.sh >> $HOME/kompai-backups/backup.log 2>&1
+30 3 * * * /opt/kompai/deploy/backup.sh >> $HOME/kompai-backups/backup.log 2>&1
 ```
 Todas las noches a las 03:30 (hora del VPS) hace una copia y borra las de más de 14 días.
 
@@ -204,20 +209,20 @@ sleep 15; curl -s https://kompai.aceconnect.es/health; echo
 
 ## Uso diario
 
-| Para | Comando (desde `~/kompai`) |
+| Para | Comando (desde `/opt/kompai`) |
 |---|---|
 | Actualizar tras un `git push` desde el PC | `./deploy/deploy.sh` |
 | Ver el log en vivo | `docker compose -f deploy/compose.yml --env-file .env logs -f app` |
 | Estado de los contenedores | `docker compose -f deploy/compose.yml --env-file .env ps` |
 | Copia a mano | `./deploy/backup.sh` |
 
-Truco: `echo "alias kc='docker compose -f ~/kompai/deploy/compose.yml --env-file ~/kompai/.env'" >> ~/.bashrc && source ~/.bashrc` → luego `kc logs -f app`, `kc ps`…
+Truco: `echo "alias kc='docker compose -f /opt/kompai/deploy/compose.yml --env-file /opt/kompai/.env'" >> ~/.bashrc && source ~/.bashrc` → luego `kc logs -f app`, `kc ps`…
 
 ## Restaurar una copia
 
 ⚠️ **Borra los datos actuales** de Kompai y pone los de la copia. Por eso, antes, se hace una copia de lo actual y se comprueba que el fichero a restaurar está entero.
 ```bash
-cd ~/kompai
+cd /opt/kompai
 C="docker compose -f deploy/compose.yml --env-file .env"
 COPIA=~/kompai-backups/kompai-AAAAMMDD-HHMM.sql.gz   # ← el fichero que quieres restaurar
 

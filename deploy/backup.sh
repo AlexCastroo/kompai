@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Copia de seguridad de la base de Kompai (pg_dump comprimido). Guarda 14 días.
-# Uso manual:  ~/kompai/deploy/backup.sh
+# Uso manual:  /opt/kompai/deploy/backup.sh
 # Con cron (todos los días a las 03:30), ver deploy/README.md.
 set -euo pipefail
 

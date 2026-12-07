@@ -269,3 +269,47 @@ async def test_history_size_is_logged_without_content(caplog):
     assert "Historial mensajes=2 tope=no" in caplog.text
     assert "secreto" not in caplog.text
     assert ANA not in caplog.text
+
+
+# --- Tareas pendientes en el contexto (Hito 9) ---
+
+
+@pytest.mark.anyio
+async def test_pending_tasks_are_in_the_instructions():
+    store = InMemoryTaskStore()
+    await store.add(ANA, "Ir a Correos", due_date=date(2026, 11, 25))
+    script = ScriptedResponses(model_turn(text="Tienes que ir a Correos"))
+
+    await make_agent(script, store).reply(ANA, "¿Qué tengo pendiente?")
+
+    assert "Ir a Correos" in script.calls[0]["instructions"]
+
+
+@pytest.mark.anyio
+async def test_pending_tasks_are_refreshed_every_turn():
+    # Lo que se crea en la vuelta 1 ya aparece en la lista de la vuelta 2.
+    store = InMemoryTaskStore()
+    call = tool_call(
+        "create_task",
+        {"title": "Ir a Correos", "due_date": "2026-11-25", "due_time": None, "notes": None},
+        call_id="call_1",
+    )
+    script = ScriptedResponses(model_turn(output=[call]), model_turn(text="Apuntado ✅"))
+
+    await make_agent(script, store).reply(ANA, "Mañana tengo que ir a Correos")
+
+    assert "Ir a Correos" not in script.calls[0]["instructions"]
+    assert "Ir a Correos" in script.calls[1]["instructions"]
+
+
+@pytest.mark.anyio
+async def test_pending_count_is_logged_without_content(caplog):
+    store = InMemoryTaskStore()
+    await store.add(ANA, "Secreto")
+    script = ScriptedResponses(model_turn(text="Vale"))
+
+    with caplog.at_level(logging.INFO):
+        await make_agent(script, store).reply(ANA, "Hola")
+
+    assert "Tareas en contexto=1" in caplog.text
+    assert "Secreto" not in caplog.text

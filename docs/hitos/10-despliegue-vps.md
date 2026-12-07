@@ -1,6 +1,6 @@
 # Hito 10: Despliegue en el VPS (Kompai en el móvil, 24 h)
 
-**Estado:** ✅ Diseño aprobado (2026-12-07) · en construcción
+**Estado:** 🛠️ Ficheros listos y probados en local (2026-12-07) · falta el despliegue en el VPS (lo hace la usuaria con `deploy/README.md`)
 
 ## Objetivo
 
@@ -86,3 +86,42 @@ Meta ──HTTPS──► Nginx (VPS) ─────────► 127.0.0.1:8
 3. ¿Por qué un solo proceso de uvicorn?
 4. ¿Qué es una deploy key y por qué no usar tu clave personal de GitHub?
 5. Si mañana cambias el código, ¿qué pasos lo llevan al VPS?
+
+---
+
+## Lo que pasó realmente (diario)
+
+### Construido (rama `hito-10-despliegue`)
+
+| Fichero | Qué |
+|---|---|
+| `app/main.py` | `api_docs_settings()`: sin `/docs`, `/redoc` ni `/openapi.json` en producción (2 tests) |
+| `Dockerfile`, `.dockerignore` | Python 3.13 slim + uv 0.13.9, `uv sync --frozen --no-dev`, usuario `kompai` (uid 10001), `HEALTHCHECK`, `uvicorn --workers 1 --no-access-log` |
+| `deploy/compose.yml` | Proyecto `kompai-prod`; `db` sin puertos; `app` en `127.0.0.1:8010`; solo las variables necesarias, con error claro si falta una; `DATABASE_URL` construida a partir de `POSTGRES_*`; rotación de logs |
+| `deploy/deploy.sh` | `git pull` → build → migraciones → arrancar → esperar `/health` |
+| `deploy/backup.sh` | `pg_dump` comprimido, `umask 077`, fichero `.part` hasta terminar, borra las de más de 14 días |
+| `deploy/nginx-kompai.conf` | Solo `/webhook/whatsapp` y `/health`; el resto, 404 |
+| `deploy/README.md` | Guía paso a paso para la usuaria (DNS → deploy key → `.env` → Nginx → HTTPS → Meta → token permanente → móvil → copias) |
+| `.gitattributes` | `.sh`, `Dockerfile`, `.conf`, `.yml` siempre con LF (con CRLF, bash falla en Linux) |
+
+Tests: 122 → **124**.
+
+### Verificación en local (Docker Desktop, valores falsos, sin el `.env` real)
+
+- La imagen se construye (~1 min) y arranca; migraciones `0001` y `0002` aplicadas con `alembic upgrade head`.
+- `/health` → ok · `/docs` y `/openapi.json` → 404 · verificación del webhook: token falso → 403, bueno → devuelve el `challenge`.
+- La app corre como `uid=10001(kompai)`; Postgres sin puerto publicado.
+- `backup.sh` → copia de 4 KB; **restaurada** en una base nueva (`alembic_version` = `0002`).
+- `nginx -t` con `nginx:1.24` (la versión del VPS) → sintaxis correcta.
+- Compose sin una variable obligatoria → `required variable POSTGRES_PASSWORD is missing a value: falta POSTGRES_PASSWORD en .env`.
+
+### Decisiones tomadas por el camino
+
+- **Variables explícitas en vez de `env_file`**: el contenedor solo recibe lo que necesita (como en el compose de desarrollo).
+- **`name: kompai-prod`**: el compose de desarrollo se llama `kompai`; con el mismo nombre, probar en el PC habría tocado el Postgres de desarrollo.
+- **Nginx solo publica dos rutas**: aunque la app tuviera otra ruta por error, no sería accesible desde fuera.
+- **Tu número de móvil** salía como ejemplo en los docs: cambiado por `34600000001` (sigue en el historial de git; el repo es privado).
+
+### Pendiente (la usuaria, en el VPS)
+
+Seguir `deploy/README.md`, pasos 0-11.

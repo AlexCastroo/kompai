@@ -1,6 +1,6 @@
 # Estado del proyecto (para retomar)
 
-**Última actualización:** 2026-12-07 · Hito 9 (tareas en el contexto) hecho
+**Última actualización:** 2026-12-07 · Hito 10 (despliegue): ficheros listos; falta ejecutar la guía en el VPS
 
 ## Dónde estamos
 
@@ -16,6 +16,7 @@
 | — Imagen `pgvector` (preparar embeddings) | ✅ Hecho (`pgvector/pgvector:pg17-trixie`; extensión disponible, aún sin activar) |
 | 8. Candado compartido en PostgreSQL (Fase 4, paso 3) | ⏸️ Aplazado al despliegue (una sola usuaria y un proceso: el candado en memoria basta) |
 | 9. Tareas en el contexto (menos vueltas) | ✅ Hecho (−24 a −30 % de tokens; editar en 2 vueltas, consultar en 1) |
+| 10. Despliegue en el VPS (`kompai.aceconnect.es`) | 🛠️ Ficheros listos y probados en local; falta desplegar con `deploy/README.md` |
 
 Kompai **guarda, consulta, edita y completa tareas** (ve las pendientes sin pedirlas) y **recuerda los mensajes recientes** (máx. 10, reinicio tras 6 h sin escribir, solo texto).
 Los mensajes seguidos de una misma usuaria se procesan en orden (candado por usuaria).
@@ -25,7 +26,7 @@ Detalle y problemas: [hitos/07-historial-postgresql.md](hitos/07-historial-postg
 
 ## Próximos pasos
 
-1. **Responder las [preguntas de comprobación del Hito 7](hitos/07-historial-postgresql.md#preguntas-de-comprobación-para-después-del-hito)** (5 preguntas).
+1. **Desplegar en el VPS** siguiendo [`deploy/README.md`](../deploy/README.md) (pasos 0-11).
 2. **Siguiente:** memoria a largo plazo con embeddings (primer uso de pgvector).
    - Hito 8 aplazado (2026-12-07): Kompai tendrá al principio **una sola usuaria**. Se hará al desplegar con varios procesos (`advisory lock`; ojo: ocupa una conexión del pool durante cada respuesta y no garantiza el orden entre procesos).
 3. pgvector ya está en la imagen: el primer hito con embeddings empezará con una migración `CREATE EXTENSION vector`.
@@ -62,7 +63,7 @@ uv run fastapi dev                  # si dice "No se puede conectar con PostgreS
 ngrok http 127.0.0.1:8000 --url=congruent-rene-unfletched.ngrok-free.dev
 
 # Terminal 3: pruebas
-uv run pytest                                                         # 122 tests (algunos con Postgres; sin Docker se saltan)
+uv run pytest                                                         # 124 tests (algunos con Postgres; sin Docker se saltan)
 uv run python -m scripts.ask_ai                                       # agente en modo conversación
 uv run python -m scripts.simulate_message <tu_numero_sin_+> "Hola"    # flujo completo → móvil
 ```

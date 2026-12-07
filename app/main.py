@@ -9,7 +9,7 @@ from openai import AsyncOpenAI
 from app.api import health, whatsapp_webhook
 from app.application.user_locks import UserLocks
 from app.config import get_settings
-from app.infrastructure.conversation_store import InMemoryConversationStore
+from app.infrastructure.conversation_store import PostgresConversationStore
 from app.infrastructure.db import check_database, make_engine, make_session_factory
 from app.infrastructure.task_store import PostgresTaskStore
 
@@ -42,9 +42,12 @@ async def lifespan(app: FastAPI):
         # Si no hay base de datos, la app NO arranca (mensaje claro en el log).
         engine = make_engine(settings.database_url.get_secret_value())
         await check_database(engine)
-        app.state.task_store = PostgresTaskStore(make_session_factory(engine))
-        # ⚠️ Historial en memoria (Hito 5): se pierde al reiniciar (a Postgres en el Hito 7).
-        app.state.conversations = InMemoryConversationStore(
+        sessions = make_session_factory(engine)
+        app.state.task_store = PostgresTaskStore(sessions)
+        # Historial en PostgreSQL (Hito 7): se guarda todo; al modelo solo le llegan
+        # los recientes (tope de mensajes y reinicio por inactividad).
+        app.state.conversations = PostgresConversationStore(
+            sessions,
             max_messages=settings.history_max_messages,
             idle=timedelta(hours=settings.history_idle_hours),
         )

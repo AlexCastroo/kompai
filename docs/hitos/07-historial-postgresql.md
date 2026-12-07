@@ -1,6 +1,6 @@
 # Hito 7: Historial en PostgreSQL (Fase 4, paso 2)
 
-**Estado:** ✅ Diseño aprobado (2026-12-04) · en construcción
+**Estado:** ✅ Hecho (2026-12-07) · verificado con OpenAI real y Postgres (WhatsApp: token caducado, ver diario) · 110 tests
 
 Decisiones ya tomadas en la conversación: **opción B** (se guardan todos los mensajes; al modelo solo le llegan los recientes) · mismo patrón que el Hito 6 (Protocol + dos almacenes + tests de contrato) · **pgvector justo después** de este hito, como paso aparte.
 
@@ -107,3 +107,35 @@ Si Postgres falla **al leer** el historial (al empezar a responder), el agente f
 3. ¿Qué es una transacción y qué problema evita en `add_messages`?
 4. Si Postgres cae justo después de enviar la respuesta por WhatsApp, ¿qué ve la usuaria y qué se pierde?
 5. ¿Por qué `at` la pone Kompai y no `now()` de Postgres?
+
+---
+
+## Lo que pasó realmente (diario)
+
+### Construido (rama `hito-07-historial-postgresql`, siempre con el test primero)
+
+1. **Historial asíncrono:** `Protocol` `ConversationStore`; `add()` → `add_messages(lista)`; `remember()` async. Si guardar el historial falla tras enviar, se registra (sin contenido) y se sigue.
+2. **Migración `0002`:** tabla `messages` con `CHECK` del rol e índice `(user_id, at)`. `downgrade` probado.
+3. **`PostgresConversationStore`** con tests de contrato (memoria y Postgres): mismo orden a igual hora, todo o nada, sobrevive a una instancia nueva, y no mezcla conversaciones separadas por un silencio largo.
+4. **La app usa el historial en Postgres** (misma fábrica de sesiones que las tareas).
+
+Tests: 94 → **110**.
+
+### Verificación real
+
+| Prueba | Resultado |
+|--------|-----------|
+| `pytest` con Postgres / parado | 110 passed / 81 passed, 29 skipped |
+| Arrancar sin la migración `0002` | No arranca: "aplicada: 0001, última: 0002. Ejecuta: uv run alembic upgrade head" |
+| Flujo por `simulate_message` | WhatsApp `401` (token caducado) → **no se guarda historial** (correcto: solo se guarda si el envío se acepta). 0 filas en `messages` |
+| OpenAI real + Postgres, en **dos procesos** (script temporal = `handle_message` sin WhatsApp) | 1º: "Apúntame ir a la cooperativa mañana a las 12" → guardado. 2º proceso: `Historial mensajes=2` → "A las 12:00" |
+| `SELECT ... FROM messages` | 4 filas; pregunta y respuesta con la misma hora, en orden (`user`, `assistant`) |
+
+⚠️ **No comprobado en el móvil** (token de WhatsApp caducado).
+⚠️ En la 2ª pregunta el modelo **llamó a `get_tasks`** aunque tenía la respuesta en el historial (se esperaba `tools=-`). El historial sí llegó; el modelo prefirió comprobarlo. Encaja con el Hito 9 (tareas en el contexto).
+
+### Problemas y cómo se resolvieron
+
+1. **Con la opción B se mezclaban conversaciones.** El almacén en memoria *borraba* lo viejo tras 6 h de silencio; Postgres no borra nada, así que tras el silencio devolvía los 10 últimos, incluidos los de la mañana. Lo detectó el test de contrato `test_long_silence_starts_a_new_conversation[postgres]`. → `recent()` corta en el **primer silencio de más de 6 h** entre dos mensajes (`current_conversation()`, compartida por los dos almacenes). El de memoria también fallaba si nadie llamaba a `recent()` entre medias (test `test_old_conversation_is_not_mixed_with_the_new_one`).
+2. **Fallo latente del Hito 6 en los tests:** la fixture `pg_url` usaba `asyncio.run()` y fallaba si la pedía primero una fixture asíncrona. Solo funcionaba por el orden alfabético de los ficheros. → la preparación (conexión + Alembic) se hace en un hilo aparte.
+3. **Un carácter nulo literal** se coló en un fichero de test al escribirlo desde la terminal (en vez del texto ` `). → se sustituyó por la secuencia de escape.

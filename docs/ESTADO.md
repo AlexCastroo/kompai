@@ -1,6 +1,6 @@
 # Estado del proyecto (para retomar)
 
-**Última actualización:** 2026-12-04 · Hito 6 (PostgreSQL + tareas) hecho y fusionado en `main`
+**Última actualización:** 2026-12-07 · Hito 7 (historial en PostgreSQL) hecho
 
 ## Dónde estamos
 
@@ -12,22 +12,24 @@
 | 4. Agent loop + herramientas de tareas | ✅ Hecho |
 | 5. Historial de conversación (+ `update_task`) | ✅ Hecho (verificado con OpenAI real y por WhatsApp; 74 tests) |
 | 6. PostgreSQL + tareas persistentes (Fase 4, paso 1) | ✅ Hecho (94 tests; verificado con OpenAI real y Postgres en Docker) |
-| 7. Historial en PostgreSQL (Fase 4, paso 2) | 🔜 Siguiente |
+| 7. Historial en PostgreSQL (Fase 4, paso 2) | ✅ Hecho (110 tests; verificado con OpenAI real y Postgres) |
+| — Imagen `pgvector` (preparar embeddings) | 🔜 Siguiente (paso pequeño) |
 | 8. Candado compartido en PostgreSQL (Fase 4, paso 3) | 🔜 Pendiente |
 | 9. Tareas en el contexto (menos vueltas) | 💡 Propuesto |
 
 Kompai **guarda, consulta, edita y completa tareas** y **recuerda los mensajes recientes** (máx. 10, reinicio tras 6 h sin escribir, solo texto).
 Los mensajes seguidos de una misma usuaria se procesan en orden (candado por usuaria).
-**Las tareas se guardan en PostgreSQL** (Docker): sobreviven a reinicios del servidor y del contenedor.
-El historial y el candado siguen en memoria (Hitos 7 y 8).
-Detalle y problemas: [hitos/06-postgresql-tareas.md](hitos/06-postgresql-tareas.md) · historial: [hitos/05-historial.md](hitos/05-historial.md).
+**Las tareas y el historial se guardan en PostgreSQL** (Docker): sobreviven a reinicios. Del historial se guarda todo (opción B); al modelo solo le llega la conversación actual.
+El candado sigue en memoria (Hito 8).
+Detalle y problemas: [hitos/07-historial-postgresql.md](hitos/07-historial-postgresql.md) · [hitos/06-postgresql-tareas.md](hitos/06-postgresql-tareas.md) · historial: [hitos/05-historial.md](hitos/05-historial.md).
 
 ## Próximos pasos
 
-1. **Responder las [preguntas de comprobación del Hito 6](hitos/06-postgresql-tareas.md#preguntas-de-comprobación-para-después-del-hito)** (6 preguntas).
-2. Renovar el token de WhatsApp y probar el Hito 6 desde el móvil (apuntar tarea → reiniciar → preguntar).
-3. **Hito 7:** historial en PostgreSQL (nueva migración; mismas reglas de 10 mensajes / 6 h).
-4. Ideas apuntadas: resumen de contexto (Hito 5b, solo si el log muestra `tope=sí` a menudo) · prompt caching (mover fecha/hora al final del prompt cuando pasemos de ~1.024 tokens) · índice de herramientas (a partir de ~15).
+1. **Responder las [preguntas de comprobación del Hito 7](hitos/07-historial-postgresql.md#preguntas-de-comprobación-para-después-del-hito)** (5 preguntas).
+2. **Imagen `pgvector`:** cambiar `postgres:17` → `pgvector/pgvector:pg17` (mismo volumen) para preparar los embeddings.
+3. **Hito 8:** candado compartido en PostgreSQL (*advisory lock*).
+4. Renovar el token de WhatsApp y probar los Hitos 6 y 7 desde el móvil.
+5. Ideas apuntadas: memoria a largo plazo con embeddings (pgvector) · documentos de Google Drive (RAG) · resumen de contexto · prompt caching · índice de herramientas.
 
 ## Para repasar antes de seguir
 
@@ -59,12 +61,13 @@ uv run fastapi dev                  # si dice "No se puede conectar con PostgreS
 ngrok http 127.0.0.1:8000 --url=congruent-rene-unfletched.ngrok-free.dev
 
 # Terminal 3: pruebas
-uv run pytest                                                         # 94 tests (algunos con Postgres; sin Docker se saltan)
+uv run pytest                                                         # 110 tests (algunos con Postgres; sin Docker se saltan)
 uv run python -m scripts.ask_ai                                       # agente en modo conversación
 uv run python -m scripts.simulate_message <tu_numero_sin_+> "Hola"    # flujo completo → móvil
 ```
 
 - Ver las tareas: `docker compose exec db psql -U kompai -c "SELECT * FROM tasks;"`
+- Ver el historial (sin el texto): `docker compose exec db psql -U kompai -c "SELECT user_id, role, at FROM messages ORDER BY at, id;"`
 - Inspector de ngrok: http://127.0.0.1:4040
 - Si el puerto 8000 está ocupado al arrancar: puede quedar un proceso `python` huérfano; ciérralo desde el Administrador de tareas.
 

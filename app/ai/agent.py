@@ -14,7 +14,7 @@ from openai import AsyncOpenAI
 
 from app.ai.prompts import build_instructions
 from app.ai.tools import TOOL_DEFINITIONS, execute_tool
-from app.infrastructure.conversation_store import InMemoryConversationStore
+from app.domain.conversation import ChatMessage, ConversationStore
 from app.domain.tasks import TaskStore
 
 logger = logging.getLogger(__name__)
@@ -40,7 +40,7 @@ class Agent:
         self,
         client: AsyncOpenAI,
         store: TaskStore,
-        conversations: InMemoryConversationStore,
+        conversations: ConversationStore,
         model: str,
         timezone: str,
         max_output_tokens: int,
@@ -64,7 +64,7 @@ class Agent:
 
         # Memoria a corto plazo: los mensajes recientes (solo texto), ya recortados
         # por el almacén (tope de mensajes y reinicio por inactividad).
-        history = self._conversations.recent(user_id, now)
+        history = await self._conversations.recent(user_id, now)
         # Medimos sin registrar contenido: ¿cuánto historial entra y se llega al tope?
         logger.info(
             "Historial mensajes=%d tope=%s",
@@ -136,11 +136,14 @@ class Agent:
 
         raise TooManyTurnsError(f"Más de {self._max_turns} vueltas sin respuesta final")
 
-    def remember(self, user_id: str, text: str, answer: str) -> None:
+    async def remember(self, user_id: str, text: str, answer: str) -> None:
         """Guarda el intercambio en el historial. Se llama solo si la respuesta llegó.
 
-        Los dos a la vez, para que el historial nunca quede a medias.
+        Los dos en una sola operación (todos o ninguno), para que el historial
+        nunca quede con una pregunta sin respuesta. Misma hora para los dos: el
+        almacén conserva el orden en que se guardan.
         """
         now = self._now(self._tz)
-        self._conversations.add(user_id, "user", text, now)
-        self._conversations.add(user_id, "assistant", answer, now)
+        await self._conversations.add_messages(
+            user_id, [ChatMessage("user", text, now), ChatMessage("assistant", answer, now)]
+        )

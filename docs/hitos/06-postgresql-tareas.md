@@ -210,7 +210,7 @@ Tests: 74 → **94** (13 de ellos necesitan Postgres; sin Docker se saltan con a
 
 ### Revisión final (revisor independiente)
 
-6. **Fuga de datos personales en el log:** si una consulta fallaba (p. ej. un título con el carácter nulo ` `, que Postgres rechaza), SQLAlchemy metía los **valores** (número y título) en el mensaje de error y `execute_tool` lo registraba. → `hide_parameters=True` en el motor. Test: `test_database_errors_do_not_log_personal_data`.
+6. **Fuga de datos personales en el log:** si una consulta fallaba (p. ej. un título con el carácter nulo `\x00`, que Postgres rechaza), SQLAlchemy metía los **valores** (número y título) en el mensaje de error y `execute_tool` lo registraba. → `hide_parameters=True` en el motor. Test: `test_database_errors_do_not_log_personal_data`.
 7. **La app arrancaba sin las migraciones aplicadas**, y cada tarea fallaba con "Error interno". → `check_database` compara la migración aplicada (`alembic_version`) con la última existente; si no coinciden, no arranca y dice `uv run alembic upgrade head`.
 
 Menores apuntados (sin arreglar): `%` sin duplicar en la URL de los tests · el mismo mensaje "¿Está Docker…?" para contraseña incorrecta · `created_at` con zona en Postgres y sin zona en memoria (no se usa hoy).

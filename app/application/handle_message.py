@@ -34,7 +34,7 @@ class Responder(Protocol):
 
     async def reply(self, user_id: str, text: str) -> str: ...
 
-    def remember(self, user_id: str, text: str, answer: str) -> None:
+    async def remember(self, user_id: str, text: str, answer: str) -> None:
         """Guarda el intercambio en el historial (solo si la respuesta llegó)."""
         ...
 
@@ -70,4 +70,9 @@ async def handle_message(
         # Llegó (Meta lo aceptó): ahora sí forma parte de la conversación.
         # Ni las disculpas ni los avisos de "solo texto" se guardan.
         if ai_answered:
-            responder.remember(message.sender, message.text, reply)
+            try:
+                await responder.remember(message.sender, message.text, reply)
+            except Exception:
+                # La usuaria ya tiene su respuesta: solo se pierde este intercambio
+                # del historial. Se registra sin contenido (datos personales).
+                logger.exception("No se pudo guardar el historial del mensaje %s", message.message_id)

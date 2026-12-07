@@ -68,3 +68,14 @@ async def test_check_database_fails_if_migrations_are_missing(pg_url):
     with pytest.raises(DatabaseUnavailableError, match="alembic upgrade head"):
         await check_database(engine)
     await engine.dispose()
+
+
+async def test_migration_creates_messages_table(pg_url):
+    engine = make_engine(pg_url)
+    async with engine.connect() as conn:
+        columns = await conn.run_sync(
+            lambda c: {col["name"] for col in inspect(c).get_columns("messages")}
+        )
+    await engine.dispose()
+
+    assert columns == {"id", "user_id", "role", "text", "at"}

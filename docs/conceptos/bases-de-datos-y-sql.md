@@ -26,12 +26,13 @@ UPDATE tasks SET done = true WHERE id = 1 AND user_id = '34600...';         -- c
 ```
 
 - `WHERE` filtra filas; `ORDER BY ... NULLS LAST` ordena dejando los vacíos al final.
-- **Transacción:** un grupo de cambios que se aplica entero o no se aplica (`COMMIT`).
+- **Transacción:** un grupo de cambios que se aplica **entero o no se aplica** (`COMMIT`; si algo falla, `ROLLBACK` deshace todo). Ejemplo en Kompai (Hito 7): `add_messages` guarda la pregunta y la respuesta en una sola transacción. Si el segundo `INSERT` fallara, el primero se deshace: el historial nunca queda con una pregunta sin respuesta (test `test_add_messages_is_all_or_nothing`).
 - Kompai no escribe este SQL a mano: lo genera SQLAlchemy (ver [ORM](orm-sqlalchemy.md)).
 
 ## Dónde está en Kompai
 
-- La tabla: `migrations/versions/0001_create_tasks.py` y `TaskRow` en `app/infrastructure/db.py`.
+- Las tablas: `tasks` (`0001_create_tasks.py`, `TaskRow`) y `messages` (`0002_create_messages.py`, `MessageRow`), en `migrations/versions/` y `app/infrastructure/db.py`.
+- `CHECK`: una regla que la propia base hace cumplir. `messages.role` solo admite `user` o `assistant`.
 - Verla con tus ojos: `docker compose exec db psql -U kompai -c "SELECT * FROM tasks;"`.
 
 ## Errores típicos

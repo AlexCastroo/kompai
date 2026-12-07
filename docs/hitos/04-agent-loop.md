@@ -36,8 +36,8 @@ Es aceptable para aprender el bucle. Se arregla en la Fase 4 cambiando solo el a
 ## Flujo propuesto
 
 ```
-handle_message(mensaje de 34674154366)
-   └─► agent.reply(user_id="34674154366", text="Mañana tengo que ir a Correos y comprar comida")
+handle_message(mensaje de 34600000001)
+   └─► agent.reply(user_id="34600000001", text="Mañana tengo que ir a Correos y comprar comida")
           │
           │  vuelta 1: modelo(instrucciones, herramientas, mensaje)
           │     ◄── 2 × function_call create_task

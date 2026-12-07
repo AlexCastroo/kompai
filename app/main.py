@@ -59,6 +59,17 @@ async def lifespan(app: FastAPI):
             await engine.dispose()  # cierra las conexiones con Postgres al apagar
 
 
-app = FastAPI(title=settings.app_name, lifespan=lifespan)
+def api_docs_settings(environment: str) -> dict:
+    """En producción se ocultan /docs, /redoc y /openapi.json (Hito 10).
+
+    Son útiles para desarrollar, pero en internet solo darían pistas
+    a quien busque puntos de entrada.
+    """
+    if environment == "production":
+        return {"docs_url": None, "redoc_url": None, "openapi_url": None}
+    return {}
+
+
+app = FastAPI(title=settings.app_name, lifespan=lifespan, **api_docs_settings(settings.environment))
 app.include_router(health.router)
 app.include_router(whatsapp_webhook.router)

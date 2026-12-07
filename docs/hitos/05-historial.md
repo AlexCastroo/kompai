@@ -42,8 +42,8 @@ Queremos que Kompai vea **lo que se ha dicho hace poco**, sin disparar el coste 
 ## Flujo propuesto
 
 ```
-handle_message(mensaje de 34674154366: "¿y a qué hora era?")
-   └─► async with candado(34674154366):          ← si hay otro mensaje suyo en curso, espera aquí
+handle_message(mensaje de 34600000001: "¿y a qué hora era?")
+   └─► async with candado(34600000001):          ← si hay otro mensaje suyo en curso, espera aquí
           agent.reply(user_id, texto)
              │  1. historial = conversation_store.recent(user_id, ahora)
              │       → [user: "Mañana a las 12 voy a la cooperativa", assistant: "Apuntado ✅ ..."]

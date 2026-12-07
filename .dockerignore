@@ -1,0 +1,16 @@
+# Lo que NO entra en la imagen. Sobre todo: secretos y cosas pesadas.
+.env
+.env.*
+!.env.example
+.git
+.venv
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.superpowers/
+logs/
+tests/
+docs/
+deploy/
+docker/
+*.md

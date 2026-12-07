@@ -60,7 +60,7 @@ class Agent:
 
     async def reply(self, user_id: str, text: str) -> str:
         now = self._now(self._tz)  # una sola vez: instrucciones, historial y al guardar
-        instructions = build_instructions(now)
+        instructions = build_instructions(now, [])  # provisional: Task 2 lee las pendientes
 
         # Memoria a corto plazo: los mensajes recientes (solo texto), ya recortados
         # por el almacén (tope de mensajes y reinicio por inactividad).

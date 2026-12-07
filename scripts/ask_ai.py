@@ -36,7 +36,7 @@ async def main(text: str | None, show_prompt: bool) -> None:
 
     if show_prompt:
         print("=== SYSTEM PROMPT ===")
-        print(build_instructions(datetime.now(ZoneInfo(settings.timezone))))
+        print(build_instructions(datetime.now(ZoneInfo(settings.timezone)), []))  # sin tareas: solo el prompt base
         print()
 
     store = InMemoryTaskStore()

@@ -1,6 +1,6 @@
 # Estado del proyecto (para retomar)
 
-**Última actualización:** 2026-12-08 · Hito 10: **Kompai en producción** en `kompai.aceconnect.es` (VPS, número de prueba, token permanente)
+**Última actualización:** 2026-12-09 · Kompai en producción · conversación abierta: **cuadrantes de limpieza en Google Drive** (siguiente gran bloque)
 
 ## Dónde estamos
 
@@ -24,23 +24,32 @@ Los mensajes seguidos de una misma usuaria se procesan en orden (candado por usu
 El candado sigue en memoria (Hito 8, aplazado al despliegue).
 Detalle y problemas: [hitos/07-historial-postgresql.md](hitos/07-historial-postgresql.md) · [hitos/06-postgresql-tareas.md](hitos/06-postgresql-tareas.md) · historial: [hitos/05-historial.md](hitos/05-historial.md).
 
-## Próximos pasos
+## Para retomar (2026-12-09)
 
-**Despliegue (rematar):**
+**Conversación abierta: el caso de uso real de la madre.** Organiza el trabajo de **varias empleadas de limpieza**: cada mes, qué edificios limpia cada una (reglas como "cada 3 días", "todos los viernes"), el precio de cada edificio y el total que cobra cada empleada. Hoy lo hace en cuadrantes.
+
+Decisiones tomadas (2026-12-08/09):
+- **Un solo agente con más herramientas**, sin orquestador (una llamada extra por mensaje, fallos con peticiones mixtas). Las tareas pesadas (p. ej. leer una foto) se meten *dentro* de una herramienta ("agente como herramienta"); se puede dividir más adelante.
+- **Sin motor de cuadrantes en Python** (decisión de la usuaria): la madre da los datos, el LLM prepara las filas y **crea la hoja en la carpeta de Drive que ella diga**.
+  - Ajustes propuestos (pendientes de confirmar): **totales con fórmulas de Sheets** (el modelo no suma) y **confirmar las fechas** por WhatsApp antes de crear el archivo; si el modelo falla con las fechas, se añade una herramienta pequeña de fechas (decidir midiendo).
+- **Google: API directa en Python, no MCP**, permiso mínimo `drive.file` (solo ve lo que crea Kompai). OAuth con la cuenta de la madre; ⚠️ la app de Google debe pasar a "Producción" o el permiso caduca a los 7 días. Una cuenta de servicio no sirve con Gmail.
+- **Embeddings, después:** catálogo de documentos en Postgres desde el primer hito de Drive; búsqueda por significado y memoria a largo plazo cuando haya volumen. Para los cuadrantes (datos estructurados) no hacen falta.
+
+**Pregunta pendiente para la usuaria:** cómo es un cuadrante de hoy (foto o Excel con nombres cambiados): ¿un archivo por empleada y mes o pestañas?, ¿días × edificios o lista?, ¿cobro por limpieza o fijo mensual?
+
+**Orden de hitos propuesto** (a revisar con la respuesta):
+11. Lista de números autorizados · 12. Notas de voz entrantes · 13. Perfil de la madre · 14. Conectar Google + carpetas + crear hoja (+ catálogo) · 15. Cuadrante del mes en Sheets y envío por WhatsApp (enlace/PDF) · 16. Foto de un cuadrante a mano → datos (con confirmación) · 17. Embeddings · luego respuestas con voz, recordatorios (Fase 5).
+
+## Pendientes del despliegue
+
 1. Cron de copias diarias (`deploy/README.md`, paso 10) y añadir a la madre como destinataria de prueba.
 2. Actualizaciones de seguridad y reinicio del VPS (Kompai vuelve solo: `restart: unless-stopped`).
 3. Servidor por defecto de Nginx (`00-default`, rechazar accesos por IP): aplazado por la usuaria.
+4. Número propio (SIM/eSIM prepago) → registrar en Meta, publicar la app; antes, la lista de números autorizados.
 
-**Producción con número propio:**
-4. Lista de números autorizados (imprescindible antes del número real).
-5. SIM/eSIM prepago para Kompai → registrar en Meta, nombre visible, método de pago, publicar la app (política de privacidad en `kompai.aceconnect.es`).
+## Fases
 
-**Desarrollo (fases):**
-6. Fase 4 (resto): memoria a largo plazo con embeddings (primera migración `CREATE EXTENSION vector`). Hito 8 (candado compartido) solo si hay varios procesos.
-7. Fase 5: recordatorios y resumen diario (planificador).
-8. Fase 6: audios y documentos.
-9. Fase 7: RAG con Google Drive.
-10. Fase 8 (resto): monitorización, alertas, copias fuera del VPS, CI/CD.
+1-3 ✅ · 4 🟡 (falta memoria a largo plazo) · 5 recordatorios ⏳ · 6 audios y documentos ⏳ · 7 RAG Drive ⏳ · 8 producción 🟡 (desplegado; falta monitorización, copias fuera del VPS, CI/CD).
 
 ## Para repasar antes de seguir
 

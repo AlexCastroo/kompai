@@ -151,6 +151,14 @@ developers.facebook.com → tu app → **WhatsApp → Configuración** → Webho
 - **Token de verificación:** el `WHATSAPP_VERIFY_TOKEN` del `.env` del VPS
 
 Pulsa **Verificar y guardar**. Comprueba que el campo **messages** sigue suscrito.
+
+**Además, conecta el número con la app** (sin esto, el botón "Probar" funciona pero los mensajes reales **no llegan**; nos pasó el 2026-12-08). Hazlo después del paso 8 (necesita el token permanente en el `.env`). Cambia `WABA_ID` por el "Identificador de la cuenta de mensajes" de "Paso 1. Probar":
+```bash
+curl -s "https://graph.facebook.com/v25.0/WABA_ID/subscribed_apps" -H "Authorization: Bearer $(grep '^WHATSAPP_ACCESS_TOKEN=' /opt/kompai/.env | cut -d= -f2-)"; echo
+```
+Si en la respuesta **no sale tu app** (solo `"data":[]` o una de Meta como "WA DevX Webhook Events 1P App"), suscríbela con el mismo comando añadiendo `-X POST` después de `-s` → `{"success":true}`.
+
+⚠️ El botón **"Probar"** de Meta envía un mensaje **inventado** (id `ABGGFlA5Fpa`, número falso): verás `Mensaje recibido` y luego el error `131030` al responder. Es normal; la prueba de verdad es escribir desde el móvil (el id real empieza por `wamid.`).
 **Deberías ver:** que Meta lo acepta. Desde ahora los mensajes van al VPS (ngrok ya no recibe; en el PC se sigue probando con `simulate_message`).
 
 ## 8. Token permanente de WhatsApp
@@ -242,6 +250,6 @@ $C start app
 | Compose: `falta X en .env` | Esa variable está vacía o no existe en `.env` |
 | `nginx -t` falla | No hagas `reload`; borra el enlace del paso 5 y revisa el fichero |
 | Meta no verifica el webhook | `curl https://kompai.aceconnect.es/health` debe dar ok; el token de verificación debe ser idéntico al del `.env` |
-| No llegan mensajes y el log no muestra nada | Ventana de 24 h de WhatsApp: escribe tú primero desde el móvil. Comprueba que tu número sigue como destinatario de prueba en Meta |
+| No llegan mensajes y el log no muestra nada | Que tu app esté en `subscribed_apps` (paso 7). Después: ventana de 24 h de WhatsApp: escribe tú primero desde el móvil. Comprueba que tu número sigue como destinatario de prueba en Meta |
 | `WhatsApp API error 401` en el log | Token caducado o mal copiado (paso 8) |
 | `Webhook con firma inválida rechazado` en el log | `WHATSAPP_APP_SECRET` no coincide con el de la app de Meta |

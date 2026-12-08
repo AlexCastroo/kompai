@@ -1,6 +1,6 @@
 # Estado del proyecto (para retomar)
 
-**Última actualización:** 2026-12-07 · Hito 10 (despliegue): ficheros listos; falta ejecutar la guía en el VPS
+**Última actualización:** 2026-12-08 · Hito 10: **Kompai en producción** en `kompai.aceconnect.es` (VPS, número de prueba, token permanente)
 
 ## Dónde estamos
 
@@ -16,7 +16,7 @@
 | — Imagen `pgvector` (preparar embeddings) | ✅ Hecho (`pgvector/pgvector:pg17-trixie`; extensión disponible, aún sin activar) |
 | 8. Candado compartido en PostgreSQL (Fase 4, paso 3) | ⏸️ Aplazado al despliegue (una sola usuaria y un proceso: el candado en memoria basta) |
 | 9. Tareas en el contexto (menos vueltas) | ✅ Hecho (−24 a −30 % de tokens; editar en 2 vueltas, consultar en 1) |
-| 10. Despliegue en el VPS (`kompai.aceconnect.es`) | 🛠️ Ficheros listos y probados en local; falta desplegar con `deploy/README.md` |
+| 10. Despliegue en el VPS (`kompai.aceconnect.es`) | ✅ En producción (2026-12-08): `/opt/kompai`, número de prueba +1 555-184-6515, token permanente, WABA suscrita a la app |
 
 Kompai **guarda, consulta, edita y completa tareas** (ve las pendientes sin pedirlas) y **recuerda los mensajes recientes** (máx. 10, reinicio tras 6 h sin escribir, solo texto).
 Los mensajes seguidos de una misma usuaria se procesan en orden (candado por usuaria).
@@ -26,12 +26,21 @@ Detalle y problemas: [hitos/07-historial-postgresql.md](hitos/07-historial-postg
 
 ## Próximos pasos
 
-1. **Desplegar en el VPS** siguiendo [`deploy/README.md`](../deploy/README.md) (pasos 0-11).
-2. **Siguiente:** memoria a largo plazo con embeddings (primer uso de pgvector).
-   - Hito 8 aplazado (2026-12-07): Kompai tendrá al principio **una sola usuaria**. Se hará al desplegar con varios procesos (`advisory lock`; ojo: ocupa una conexión del pool durante cada respuesta y no garantiza el orden entre procesos).
-3. pgvector ya está en la imagen: el primer hito con embeddings empezará con una migración `CREATE EXTENSION vector`.
-4. Renovar el token de WhatsApp y probar los Hitos 6 y 7 desde el móvil.
-5. Ideas apuntadas: memoria a largo plazo con embeddings (pgvector) · documentos de Google Drive (RAG) · resumen de contexto · prompt caching · índice de herramientas.
+**Despliegue (rematar):**
+1. Cron de copias diarias (`deploy/README.md`, paso 10) y añadir a la madre como destinataria de prueba.
+2. Actualizaciones de seguridad y reinicio del VPS (Kompai vuelve solo: `restart: unless-stopped`).
+3. Servidor por defecto de Nginx (`00-default`, rechazar accesos por IP): aplazado por la usuaria.
+
+**Producción con número propio:**
+4. Lista de números autorizados (imprescindible antes del número real).
+5. SIM/eSIM prepago para Kompai → registrar en Meta, nombre visible, método de pago, publicar la app (política de privacidad en `kompai.aceconnect.es`).
+
+**Desarrollo (fases):**
+6. Fase 4 (resto): memoria a largo plazo con embeddings (primera migración `CREATE EXTENSION vector`). Hito 8 (candado compartido) solo si hay varios procesos.
+7. Fase 5: recordatorios y resumen diario (planificador).
+8. Fase 6: audios y documentos.
+9. Fase 7: RAG con Google Drive.
+10. Fase 8 (resto): monitorización, alertas, copias fuera del VPS, CI/CD.
 
 ## Para repasar antes de seguir
 

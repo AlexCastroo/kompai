@@ -1,6 +1,6 @@
 # Hito 10: Despliegue en el VPS (Kompai en el móvil, 24 h)
 
-**Estado:** 🛠️ Ficheros listos y probados en local (2026-12-07) · falta el despliegue en el VPS (lo hace la usuaria con `deploy/README.md`)
+**Estado:** ✅ En producción (2026-12-08) · `https://kompai.aceconnect.es` · desplegado por la usuaria con `deploy/README.md`
 
 ## Objetivo
 
@@ -138,6 +138,12 @@ Menores apuntados (sin arreglar):
 - Los logs del contenedor van en UTC (la app usa bien `Europe/Madrid` para el modelo).
 - Actualizar de vez en cuando la imagen base: `docker compose ... build --pull app`.
 
-### Pendiente (la usuaria, en el VPS)
+### Despliegue real (2026-12-08, la usuaria en el VPS)
 
-Seguir `deploy/README.md`, pasos 0-11.
+- Código en `/opt/kompai` (primero acabó en `~/opt/kompai` por error; movido sin perder datos: el volumen de Docker no depende de la carpeta).
+- Nginx + Certbot: HTTPS ok, `/docs` → 404, las otras webs siguen funcionando.
+- Token permanente de usuario del sistema `kompai` ("Expires: Never").
+- **Problema principal: los mensajes reales no llegaban.** El botón "Probar" de Meta sí llegaba (mensaje inventado `ABGGFlA5Fpa` → error 131030 al responder a un número falso, que despistó). Causa: la cuenta de WhatsApp (WABA) no estaba suscrita a la app (solo la app interna "WA DevX Webhook Events 1P App"). Arreglo: `POST /{WABA_ID}/subscribed_apps`. Añadido a la guía (paso 7).
+- Se coló un comando dentro del `.env`; borrado. Lección: los comandos van en la terminal, no en `nano`.
+
+Pendiente: cron de copias, servidor por defecto de Nginx (aplazado), actualizaciones del VPS.

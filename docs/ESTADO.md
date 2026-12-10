@@ -19,7 +19,7 @@
 | 10. Despliegue en el VPS (`kompai.aceconnect.es`) | ✅ En producción (2026-12-08): `/opt/kompai`, número de prueba +1 555-184-6515, token permanente, WABA suscrita a la app |
 | 11. Lista de números autorizados | ⏸️ En pausa (2026-12-10): se retoma cuando la madre esté disponible |
 | 13. Base de datos de los cuadrantes | ✅ Hecho (2026-12-10): 5 tablas (migración `0003`), guardado de un mes en bloque por nombres, total mensual en SQL · [hitos/13-base-de-datos-cuadrantes.md](hitos/13-base-de-datos-cuadrantes.md) |
-| 14. Herramientas de los cuadrantes | ✅ Hecho (2026-12-10): 7 herramientas, guardar sin confirmar, calendario en el prompt, nombres sin tildes, migración `0004` · verificado con OpenAI real · 186 tests · +1.200 tokens por llamada · [hitos/14-herramientas-cuadrantes.md](hitos/14-herramientas-cuadrantes.md) |
+| 14. Herramientas de los cuadrantes | ✅ Hecho (2026-12-10): 7 herramientas, guardar sin confirmar, calendario en el prompt, nombres sin tildes, migración `0004` · verificado con OpenAI real · 187 tests · +1.200 tokens por llamada · [hitos/14-herramientas-cuadrantes.md](hitos/14-herramientas-cuadrantes.md) |
 
 Kompai **guarda, consulta, edita y completa tareas** (ve las pendientes sin pedirlas) y **recuerda los mensajes recientes** (máx. 10, reinicio tras 6 h sin escribir, solo texto).
 Los mensajes seguidos de una misma usuaria se procesan en orden (candado por usuaria).
@@ -93,7 +93,7 @@ uv run fastapi dev                  # si dice "No se puede conectar con PostgreS
 ngrok http 127.0.0.1:8000 --url=congruent-rene-unfletched.ngrok-free.dev
 
 # Terminal 3: pruebas
-uv run pytest                                                         # 186 tests (algunos con Postgres; sin Docker se saltan)
+uv run pytest                                                         # 187 tests (algunos con Postgres; sin Docker se saltan)
 uv run python -m scripts.ask_ai                                       # agente en modo conversación
 uv run python -m scripts.simulate_message <tu_numero_sin_+> "Hola"    # flujo completo → móvil
 ```

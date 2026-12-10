@@ -47,7 +47,9 @@ class Agent:
         timezone: str,
         max_output_tokens: int,
         reasoning_effort: str,
-        max_turns: int = 5,
+        # 8: una asignación completa de cuadrantes (alta de empleada y de edificio,
+        # cuota, limpiezas y consulta) son 5 vueltas con herramientas + la respuesta.
+        max_turns: int = 8,
         now: Callable[[ZoneInfo], datetime] = datetime.now,
         cleanings: PostgresCleaningStore | None = None,
     ):

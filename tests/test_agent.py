@@ -56,7 +56,7 @@ def new_history() -> InMemoryConversationStore:
 def make_agent(
     script: ScriptedResponses,
     store: InMemoryTaskStore,
-    max_turns: int = 5,
+    max_turns: int | None = None,  # None = el valor por defecto del agente
     conversations: InMemoryConversationStore | None = None,
     cleanings=None,
 ) -> Agent:
@@ -68,7 +68,7 @@ def make_agent(
         timezone="Europe/Madrid",
         max_output_tokens=800,
         reasoning_effort="low",
-        max_turns=max_turns,
+        **({"max_turns": max_turns} if max_turns else {}),
         now=lambda tz: datetime(2026, 11, 24, 9, 5, tzinfo=tz),
         cleanings=cleanings,
     )
@@ -355,3 +355,19 @@ async def test_agent_with_cleanings_offers_cleaning_tools_and_runs_them():
     assert result["type"] == "function_call_output"
     assert json.loads(result["output"])["ok"] is True
     assert answer == "Nada apuntado"
+
+
+@pytest.mark.anyio
+async def test_default_turns_allow_a_full_assignment():
+    # Revisión del Hito 14: una asignación completa (alta de empleada, de edificio,
+    # cuota, limpiezas y consulta) son 5 vueltas con herramientas + la respuesta.
+    # Con un tope de 5, todo quedaba guardado pero la usuaria recibía un error.
+    turns = [
+        model_turn(output=[tool_call("get_tasks", {"date": None, "include_done": False}, f"c{i}")])
+        for i in range(6)
+    ]
+    script = ScriptedResponses(*turns, model_turn(text="Hecho"))
+
+    answer = await make_agent(script, InMemoryTaskStore()).reply(ANA, "Asígnale…")
+
+    assert answer == "Hecho"

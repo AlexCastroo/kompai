@@ -142,7 +142,7 @@ async def test_delete_entry_tool(store):
     deleted = await call(store, "delete_entry", {"kind": "cleaning", "id": 1})
     missing = await call(store, "delete_entry", {"kind": "cleaning", "id": 999})
 
-    assert deleted == {"ok": True}
+    assert deleted == {"ok": True, "deleted": "limpieza del 2027-01-07 de Lucía en Martín Belda 32"}
     assert missing["ok"] is False
     assert "No existe" in missing["error"]
 

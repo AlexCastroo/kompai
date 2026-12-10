@@ -135,7 +135,7 @@ CLEANING_TOOL_DEFINITIONS: list[dict] = [
     _tool(
         "delete_entry",
         "Borra una limpieza, cuota o nota por su id (tómalo de get_month). "
-        "Para corregir: borra y vuelve a añadir.",
+        "Devuelve qué ha borrado: dilo en tu respuesta. Para corregir: borra y vuelve a añadir.",
         {
             "kind": {"type": "string", "enum": ["cleaning", "fee", "note"]},
             "id": {"type": "integer"},
@@ -261,9 +261,11 @@ _KIND_NAMES = {"cleaning": "ninguna limpieza", "fee": "ninguna cuota", "note": "
 
 
 async def _delete_entry(args: DeleteEntryArgs, user_id: str, store: PostgresCleaningStore) -> dict:
-    if not await store.delete_entry(user_id, args.kind, args.id):
+    deleted = await store.delete_entry(user_id, args.kind, args.id)
+    if deleted is None:
         return {"ok": False, "error": f"No existe {_KIND_NAMES[args.kind]} con id {args.id}"}
-    return {"ok": True}
+    # Qué se ha borrado: el modelo lo dice en la respuesta (si no era eso, se nota).
+    return {"ok": True, "deleted": deleted}
 
 
 CLEANING_REGISTRY = {

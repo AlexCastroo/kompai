@@ -1,6 +1,6 @@
 # Hito 14: Herramientas del agente para los cuadrantes
 
-**Estado:** ✅ Hecho (2026-12-10) · verificado con OpenAI real y Postgres (`ask_ai --cuadrantes`) · 186 tests
+**Estado:** ✅ Hecho (2026-12-10) · verificado con OpenAI real y Postgres (`ask_ai --cuadrantes`) · 187 tests
 
 Diseño: [specs/2026-12-10-herramientas-cuadrantes-design.md](../superpowers/specs/2026-12-10-herramientas-cuadrantes-design.md) · plan: [plans/2026-12-10-hito-14-herramientas-cuadrantes.md](../superpowers/plans/2026-12-10-hito-14-herramientas-cuadrantes.md) · base de datos: [Hito 13](13-base-de-datos-cuadrantes.md)
 
@@ -78,6 +78,12 @@ Una línea por mes (actual y siguiente): `Diciembre 2026 — lunes: 7, 14, 21, 2
 En la base: limpiezas los jueves 3, 17, 24 y 31 de diciembre (la del 10, borrada) y cuota de 130,00 €.
 
 **Coste:** un "Hola" pasa de **~840 a ~2.040 tokens de entrada** por llamada (+1.200: las 7 definiciones, las reglas y el calendario). Lo pagan todos los mensajes, también los de tareas. Como el prompt ya supera los 1.024 tokens, OpenAI puede reutilizar la parte fija (*prompt caching*, más barata) si se mantiene igual al principio. Medirlo con `token_lab` en un hito posterior; si pesa, opciones: descripciones más cortas o activar los cuadrantes solo para ciertas usuarias.
+
+**Revisión independiente:** lista para fusionar tras dos arreglos:
+- **Límite de vueltas 5 → 8** (`Agent.max_turns`): una asignación completa (alta de empleada y de edificio, cuota, limpiezas y consulta) son 5 vueltas con herramientas + la respuesta. Con 5, todo quedaba guardado pero la usuaria recibía "lo siento"; al reenviar, una nota con importe se duplicaba (test `test_default_turns_allow_a_full_assignment`).
+- **`delete_entry` dice qué ha borrado** ("limpieza del 2026-12-10 de María en Calle Juanito"): sin confirmación previa, es la única forma de notar si el modelo confundió una limpieza con una cuota del mismo id.
+
+Pendientes menores: "ñ" también se iguala a "n" al comparar nombres ("Peña" = "Pena"; casi siempre deseable); la capa de IA usa el almacén concreto de Postgres en vez de un protocolo (solo tipos).
 
 ## Cómo probar
 

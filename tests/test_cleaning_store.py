@@ -297,14 +297,16 @@ async def test_set_monthly_fee_unknown_names(store):
 async def test_delete_entry_removes_cleaning(store):
     await store.save_month(ANA, JAN, [CleaningInput(date(2027, 1, 7), "Martín Belda 32", "Lucía")])
 
-    assert await store.delete_entry(ANA, "cleaning", 1) is True
+    # Dice QUÉ ha borrado: sin confirmación previa, es la única forma de que la
+    # usuaria note si el modelo borró otra cosa (revisión del Hito 14).
+    assert await store.delete_entry(ANA, "cleaning", 1) == "limpieza del 2027-01-07 de Lucía en Martín Belda 32"
     assert await store.cleanings(ANA, JAN) == []
 
 
 async def test_delete_entry_of_another_user_is_not_found(store):
     await store.save_month(ANA, JAN, [CleaningInput(date(2027, 1, 7), "Martín Belda 32", "Lucía")])
 
-    assert await store.delete_entry(LUIS, "cleaning", 1) is False
+    assert await store.delete_entry(LUIS, "cleaning", 1) is None
     assert len(await store.cleanings(ANA, JAN)) == 1
 
 
@@ -312,8 +314,8 @@ async def test_delete_entry_fee_and_note(store):
     await store.set_monthly_fee(ANA, JAN, "Martín Belda 32", "Lucía", Decimal("130"))
     await store.save_month(ANA, JAN, [], notes=[NoteInput("Ana", "Cristales", Decimal("20"))])
 
-    assert await store.delete_entry(ANA, "fee", 1) is True
-    assert await store.delete_entry(ANA, "note", 1) is True
+    assert await store.delete_entry(ANA, "fee", 1) == "cuota de 130.00 € de Lucía en Martín Belda 32 (2027-01)"
+    assert await store.delete_entry(ANA, "note", 1) == "nota «Cristales» de Ana (2027-01)"
     view = await store.month_view(ANA, JAN)
     assert (view.fees, view.notes) == ([], [])
 

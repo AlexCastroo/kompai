@@ -262,8 +262,12 @@ class PostgresCleaningStore:
                 previous,
             )
 
-    async def delete_entry(self, user_id: str, kind: EntryKind, entry_id: int) -> bool:
-        """Borra una limpieza, cuota o nota. False si no existe o es de otra usuaria."""
+    async def delete_entry(self, user_id: str, kind: EntryKind, entry_id: int) -> str | None:
+        """Borra una limpieza, cuota o nota y devuelve QUÉ ha borrado, en una frase.
+
+        Sin confirmación previa, decirlo es la única forma de que la usuaria note
+        si se borró otra cosa. None si no existe o es de otra usuaria.
+        """
         table = {"cleaning": CleaningRow, "fee": MonthlyFeeRow, "note": EmployeeNoteRow}[kind]
         async with self._sessions() as session, session.begin():
             # Filtramos por id Y user_id: nunca se borra nada de otra usuaria.
@@ -271,9 +275,10 @@ class PostgresCleaningStore:
                 select(table).where(table.id == entry_id, table.user_id == user_id)
             )
             if row is None:
-                return False
+                return None
+            description = await _describe(session, kind, row)
             await session.delete(row)
-            return True
+            return description
 
     async def month_view(self, user_id: str, month: date) -> MonthView:
         """Todo lo de un mes, con nombres e ids (para consultar y para borrar)."""
@@ -335,6 +340,17 @@ class PostgresCleaningStore:
         )
         async with self._sessions() as session:
             return [_to_cleaning(row) for row in await session.scalars(query)]
+
+
+async def _describe(session: AsyncSession, kind: EntryKind, row) -> str:
+    """Frase corta de una fila, con nombres (para decir qué se ha borrado)."""
+    employee = await session.get(EmployeeRow, row.employee_id)
+    if kind == "note":
+        return f"nota «{row.text}» de {employee.name} ({row.month:%Y-%m})"
+    building = await session.get(BuildingRow, row.building_id)
+    if kind == "fee":
+        return f"cuota de {row.amount:.2f} € de {employee.name} en {building.name} ({row.month:%Y-%m})"
+    return f"limpieza del {row.day.isoformat()} de {employee.name} en {building.name}"
 
 
 def _sum_by_employee(table, user_id: str, month: date):

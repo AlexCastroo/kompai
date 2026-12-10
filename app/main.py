@@ -9,6 +9,7 @@ from openai import AsyncOpenAI
 from app.api import health, whatsapp_webhook
 from app.application.user_locks import UserLocks
 from app.config import get_settings
+from app.infrastructure.cleaning_store import PostgresCleaningStore
 from app.infrastructure.conversation_store import PostgresConversationStore
 from app.infrastructure.db import check_database, make_engine, make_session_factory
 from app.infrastructure.task_store import PostgresTaskStore
@@ -44,6 +45,8 @@ async def lifespan(app: FastAPI):
         await check_database(engine)
         sessions = make_session_factory(engine)
         app.state.task_store = PostgresTaskStore(sessions)
+        # Cuadrantes de limpieza (Hitos 13-14): el agente ofrece sus herramientas.
+        app.state.cleaning_store = PostgresCleaningStore(sessions)
         # Historial en PostgreSQL (Hito 7): se guarda todo; al modelo solo le llegan
         # los recientes (tope de mensajes y reinicio por inactividad).
         app.state.conversations = PostgresConversationStore(

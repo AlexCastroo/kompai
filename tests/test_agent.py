@@ -58,6 +58,7 @@ def make_agent(
     store: InMemoryTaskStore,
     max_turns: int = 5,
     conversations: InMemoryConversationStore | None = None,
+    cleanings=None,
 ) -> Agent:
     return Agent(
         client=SimpleNamespace(responses=script),
@@ -69,6 +70,7 @@ def make_agent(
         reasoning_effort="low",
         max_turns=max_turns,
         now=lambda tz: datetime(2026, 11, 24, 9, 5, tzinfo=tz),
+        cleanings=cleanings,
     )
 
 
@@ -313,3 +315,43 @@ async def test_pending_count_is_logged_without_content(caplog):
 
     assert "Tareas en contexto=1" in caplog.text
     assert "Secreto" not in caplog.text
+
+
+# --- Hito 14: herramientas de los cuadrantes ---
+
+
+class FakeCleanings:
+    """Almacén de cuadrantes mínimo: solo lo que usa get_month."""
+
+    async def month_view(self, user_id, month):
+        from app.domain.cleanings import MonthView
+
+        return MonthView(month, [], [], [], [])
+
+
+@pytest.mark.anyio
+async def test_agent_without_cleanings_offers_only_task_tools():
+    from app.ai.tools import TOOL_DEFINITIONS
+
+    script = ScriptedResponses(model_turn(text="Hola"))
+
+    await make_agent(script, InMemoryTaskStore()).reply(ANA, "Hola")
+
+    assert script.calls[0]["tools"] == TOOL_DEFINITIONS
+    assert "Noviembre 2026 —" not in script.calls[0]["instructions"]
+
+
+@pytest.mark.anyio
+async def test_agent_with_cleanings_offers_cleaning_tools_and_runs_them():
+    call = tool_call("get_month", {"month": "2026-11"}, call_id="call_1")
+    script = ScriptedResponses(model_turn(output=[call]), model_turn(text="Nada apuntado"))
+    agent = make_agent(script, InMemoryTaskStore(), cleanings=FakeCleanings())
+
+    answer = await agent.reply(ANA, "¿Qué hay en noviembre?")
+
+    assert "get_month" in {t["name"] for t in script.calls[0]["tools"]}
+    assert "Noviembre 2026 —" in script.calls[0]["instructions"]
+    result = script.calls[1]["input"][-1]
+    assert result["type"] == "function_call_output"
+    assert json.loads(result["output"])["ok"] is True
+    assert answer == "Nada apuntado"

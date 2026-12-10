@@ -13,9 +13,11 @@ from zoneinfo import ZoneInfo
 from openai import AsyncOpenAI
 
 from app.ai.prompts import MAX_TASKS_IN_CONTEXT, build_instructions
+from app.ai.cleaning_tools import CLEANING_TOOL_DEFINITIONS
 from app.ai.tools import TOOL_DEFINITIONS, execute_tool
 from app.domain.conversation import ChatMessage, ConversationStore
 from app.domain.tasks import TaskStore
+from app.infrastructure.cleaning_store import PostgresCleaningStore
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +49,7 @@ class Agent:
         reasoning_effort: str,
         max_turns: int = 5,
         now: Callable[[ZoneInfo], datetime] = datetime.now,
+        cleanings: PostgresCleaningStore | None = None,
     ):
         self._client = client
         self._store = store
@@ -57,6 +60,10 @@ class Agent:
         self._reasoning_effort = reasoning_effort
         self._max_turns = max_turns
         self._now = now  # inyectable para que los tests usen una fecha fija
+        # Cuadrantes (Hito 14): sin almacén, ni herramientas ni reglas de cuadrantes
+        # (los scripts y tests de tareas siguen igual y no pagan esos tokens).
+        self._cleanings = cleanings
+        self._tools = TOOL_DEFINITIONS + (CLEANING_TOOL_DEFINITIONS if cleanings else [])
 
     async def reply(self, user_id: str, text: str) -> str:
         now = self._now(self._tz)  # una sola vez: instrucciones, historial y al guardar
@@ -84,14 +91,14 @@ class Agent:
             if turn == 1:
                 # Solo el número, nunca el contenido (datos personales).
                 logger.info("Tareas en contexto=%d", min(len(pending), MAX_TASKS_IN_CONTEXT))
-            instructions = build_instructions(now, pending)
+            instructions = build_instructions(now, pending, with_cleanings=self._cleanings is not None)
 
             started = time.perf_counter()
             response = await self._client.responses.create(
                 model=self._model,
                 instructions=instructions,
                 input=conversation,
-                tools=TOOL_DEFINITIONS,
+                tools=self._tools,
                 max_output_tokens=self._max_output_tokens,
                 reasoning={"effort": self._reasoning_effort},
                 # store=False: OpenAI no guarda nada, así que no "recuerda" la vuelta
@@ -131,7 +138,9 @@ class Agent:
             ]
             # 2. Ejecutamos cada herramienta y añadimos su resultado, unido por call_id.
             for call in tool_calls:
-                result = await execute_tool(call.name, call.arguments, user_id, self._store)
+                result = await execute_tool(
+                    call.name, call.arguments, user_id, self._store, cleanings=self._cleanings
+                )
                 # Registramos si fue bien, NUNCA los argumentos (contienen datos personales).
                 logger.info("Herramienta %s ok=%s", call.name, result.get("ok"))
                 conversation.append(

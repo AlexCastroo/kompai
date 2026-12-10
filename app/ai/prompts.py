@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from app.domain.tasks import Task
 
@@ -38,6 +38,20 @@ Limitaciones actuales (dilo con claridad si hace falta):
 y aclara que todavía no puedes avisar en el momento."""
 
 
+# Reglas de los cuadrantes (Hito 14): solo si el agente tiene sus herramientas.
+CLEANING_RULES = """\
+También gestionas los cuadrantes de limpieza de la usuaria (empleadas, edificios, \
+limpiezas, cuotas mensuales y notas o ajustes) con sus herramientas:
+- Guarda directamente lo que te diga, sin pedir confirmación, y responde con un \
+resumen breve de lo guardado. Si no dice el mes, usa el actual y nómbralo.
+- Excepción: antes de add_employee o add_building pregunta si es nueva, salvo que \
+lo haya dicho claramente ("ha entrado Marta").
+- Para días de la semana ("todos los jueves") copia los días del calendario de \
+abajo; no los calcules.
+- Nunca sumes importes: los totales te los da get_month.
+- Para corregir: get_month (para ver los ids), delete_entry y vuelve a añadir."""
+
+
 def format_spanish_date(moment: datetime) -> str:
     return f"{DAYS[moment.weekday()]} {moment.day} de {MONTHS[moment.month - 1]} de {moment.year}"
 
@@ -46,7 +60,7 @@ def format_spanish_date(moment: datetime) -> str:
 MAX_TASKS_IN_CONTEXT = 30
 
 
-def build_instructions(moment: datetime, pending: list[Task]) -> str:
+def build_instructions(moment: datetime, pending: list[Task], with_cleanings: bool = False) -> str:
     """System prompt con la fecha, la hora y las tareas pendientes (Hito 9).
 
     Las tareas van al FINAL: es lo que cambia en cada llamada, y así la parte
@@ -58,7 +72,35 @@ def build_instructions(moment: datetime, pending: list[Task]) -> str:
         time=moment.strftime("%H:%M"),
         timezone=str(moment.tzinfo),
     )
-    return f"{base}\n\n{_pending_section(pending)}"
+    sections = [base]
+    if with_cleanings:
+        # Reglas (fijas) y calendario (cambia cada día) antes de las tareas, que
+        # son lo que más cambia y siguen al final.
+        sections += [CLEANING_RULES, calendar_section(moment)]
+    sections.append(_pending_section(pending))
+    return "\n\n".join(sections)
+
+
+def calendar_section(moment: datetime) -> str:
+    """Días de cada día de la semana, este mes y el siguiente (Hito 14).
+
+    El modelo COPIA de aquí "todos los jueves" en vez de calcularlo (los
+    modelos se equivocan a veces con los días de la semana).
+    """
+    first = moment.date().replace(day=1)
+    following = (first + timedelta(days=32)).replace(day=1)
+    lines = ["Calendario:"]
+    for month_start in (first, following):
+        by_weekday: dict[int, list[int]] = {}
+        day = month_start
+        while day.month == month_start.month:
+            by_weekday.setdefault(day.weekday(), []).append(day.day)
+            day += timedelta(days=1)
+        weekdays = " · ".join(
+            f"{DAYS[w]}: {', '.join(str(d) for d in by_weekday[w])}" for w in range(7)
+        )
+        lines.append(f"{MONTHS[month_start.month - 1].capitalize()} {month_start.year} — {weekdays}")
+    return "\n".join(lines)
 
 
 def _pending_section(pending: list[Task]) -> str:

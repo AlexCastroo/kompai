@@ -1,6 +1,6 @@
 # Estado del proyecto (para retomar)
 
-**Última actualización:** 2026-12-09 · Kompai en producción · conversación abierta: **cuadrantes de limpieza en Google Drive** (siguiente gran bloque)
+**Última actualización:** 2026-12-10 · Kompai en producción · **Hito 13 hecho** (base de datos de los cuadrantes, rama `hito-13-base-de-datos-cuadrantes`) · siguiente: herramientas del agente sobre esas tablas
 
 ## Dónde estamos
 
@@ -17,6 +17,8 @@
 | 8. Candado compartido en PostgreSQL (Fase 4, paso 3) | ⏸️ Aplazado al despliegue (una sola usuaria y un proceso: el candado en memoria basta) |
 | 9. Tareas en el contexto (menos vueltas) | ✅ Hecho (−24 a −30 % de tokens; editar en 2 vueltas, consultar en 1) |
 | 10. Despliegue en el VPS (`kompai.aceconnect.es`) | ✅ En producción (2026-12-08): `/opt/kompai`, número de prueba +1 555-184-6515, token permanente, WABA suscrita a la app |
+| 11. Lista de números autorizados | ⏸️ En pausa (2026-12-10): se retoma cuando la madre esté disponible |
+| 13. Base de datos de los cuadrantes | ✅ Hecho (2026-12-10): 5 tablas (migración `0003`), guardado de un mes en bloque por nombres, total mensual en SQL · 153 tests · [hitos/13-base-de-datos-cuadrantes.md](hitos/13-base-de-datos-cuadrantes.md) |
 
 Kompai **guarda, consulta, edita y completa tareas** (ve las pendientes sin pedirlas) y **recuerda los mensajes recientes** (máx. 10, reinicio tras 6 h sin escribir, solo texto).
 Los mensajes seguidos de una misma usuaria se procesan en orden (candado por usuaria).
@@ -24,21 +26,28 @@ Los mensajes seguidos de una misma usuaria se procesan en orden (candado por usu
 El candado sigue en memoria (Hito 8, aplazado al despliegue).
 Detalle y problemas: [hitos/07-historial-postgresql.md](hitos/07-historial-postgresql.md) · [hitos/06-postgresql-tareas.md](hitos/06-postgresql-tareas.md) · historial: [hitos/05-historial.md](hitos/05-historial.md).
 
-## Para retomar (2026-12-09)
+## Para retomar (2026-12-10)
 
-**Conversación abierta: el caso de uso real de la madre.** Organiza el trabajo de **varias empleadas de limpieza**: cada mes, qué edificios limpia cada una (reglas como "cada 3 días", "todos los viernes"), el precio de cada edificio y el total que cobra cada empleada. Hoy lo hace en cuadrantes.
+**Caso de uso: los cuadrantes de limpieza de la madre.** Organiza cada mes el trabajo de varias empleadas: qué edificios limpia cada una, cuándo y cuánto cobra (por horas, precio cerrado por limpieza o cuota mensual; con excepciones).
 
-Decisiones tomadas (2026-12-08/09):
-- **Un solo agente con más herramientas**, sin orquestador (una llamada extra por mensaje, fallos con peticiones mixtas). Las tareas pesadas (p. ej. leer una foto) se meten *dentro* de una herramienta ("agente como herramienta"); se puede dividir más adelante.
-- **Sin motor de cuadrantes en Python** (decisión de la usuaria): la madre da los datos, el LLM prepara las filas y **crea la hoja en la carpeta de Drive que ella diga**.
-  - Ajustes propuestos (pendientes de confirmar): **totales con fórmulas de Sheets** (el modelo no suma) y **confirmar las fechas** por WhatsApp antes de crear el archivo; si el modelo falla con las fechas, se añade una herramienta pequeña de fechas (decidir midiendo).
-- **Google: API directa en Python, no MCP**, permiso mínimo `drive.file` (solo ve lo que crea Kompai). OAuth con la cuenta de la madre; ⚠️ la app de Google debe pasar a "Producción" o el permiso caduca a los 7 días. Una cuenta de servicio no sirve con Gmail.
-- **Embeddings, después:** catálogo de documentos en Postgres desde el primer hito de Drive; búsqueda por significado y memoria a largo plazo cuando haya volumen. Para los cuadrantes (datos estructurados) no hacen falta.
+Decisiones tomadas (2026-12-08/10):
+- **Un solo agente con más herramientas**, sin orquestador.
+- **Flujo:** la madre hace el cuadrante a mano en un folio → foto, audio o texto por WhatsApp → Kompai lo lee → **[propuesta] confirma un resumen** → guarda en Postgres → PDF vistoso en la carpeta de Drive que ella diga → los ajustes regeneran el PDF.
+- **Postgres es la única fuente de verdad** (Hito 13). Sin hoja de cálculo ni Word: el PDF es solo una vista. Se descartaron archivos JSON (segundo sistema de almacenamiento) y ChatGPT a secas.
+- **PDF con plantilla HTML → PDF**, código normal: sin "agente" ni "modelo personalizado".
+- **Drive mediante MCP** (cambio del 2026-12-10, para practicar MCP): Kompai es el *cliente* MCP en su agent loop. ⚠️ Los servidores MCP de Drive de la comunidad suelen pedir acceso a **todo** el Drive: auditar, buscar uno con permisos mínimos o escribir el nuestro.
+- **Simplicidad ante todo:** el modelo trabaja con nombres y guarda un mes en una llamada (`save_month`).
+- **Embeddings, después:** para texto libre (notas, documentos). Las preguntas numéricas van con SQL.
 
-**Pregunta pendiente para la usuaria:** cómo es un cuadrante de hoy (foto o Excel con nombres cambiados): ¿un archivo por empleada y mes o pestañas?, ¿días × edificios o lista?, ¿cobro por limpieza o fijo mensual?
+**Pendiente de la usuaria:**
+1. **Folio real de la madre** (foto, nombres tapados) para validar el esquema.
+2. ¿Confirmación por WhatsApp antes de guardar? (propuesta: sí)
+3. ¿Para quién es el PDF? (la madre, cada empleada, imprimir)
 
-**Orden de hitos propuesto** (a revisar con la respuesta):
-11. Lista de números autorizados · 12. Notas de voz entrantes · 13. Perfil de la madre · 14. Conectar Google + carpetas + crear hoja (+ catálogo) · 15. Cuadrante del mes en Sheets y envío por WhatsApp (enlace/PDF) · 16. Foto de un cuadrante a mano → datos (con confirmación) · 17. Embeddings · luego respuestas con voz, recordatorios (Fase 5).
+**Orden de hitos:**
+11. Números autorizados (⏸️) · 12. Notas de voz entrantes · ~~13. Base de datos de los cuadrantes~~ ✅ · 14. Herramientas del agente sobre los cuadrantes (guardar, consultar totales, editar) · 15. Cliente MCP + Drive · 16. PDF vistoso → Drive + WhatsApp · 17. Foto del folio → datos (con confirmación) · luego perfil de la madre, embeddings, recordatorios.
+
+**Portfolio (en paralelo):** repo público, README para reclutadores, vídeo de demo, CI, panel web más adelante.
 
 ## Pendientes del despliegue
 
@@ -81,7 +90,7 @@ uv run fastapi dev                  # si dice "No se puede conectar con PostgreS
 ngrok http 127.0.0.1:8000 --url=congruent-rene-unfletched.ngrok-free.dev
 
 # Terminal 3: pruebas
-uv run pytest                                                         # 124 tests (algunos con Postgres; sin Docker se saltan)
+uv run pytest                                                         # 153 tests (algunos con Postgres; sin Docker se saltan)
 uv run python -m scripts.ask_ai                                       # agente en modo conversación
 uv run python -m scripts.simulate_message <tu_numero_sin_+> "Hola"    # flujo completo → móvil
 ```

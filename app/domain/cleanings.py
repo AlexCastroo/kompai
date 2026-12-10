@@ -69,6 +69,44 @@ class EmployeeNote:
     amount: Decimal | None = None
 
 
+# --- Entradas: lo que escribe el modelo, con NOMBRES (no ids) ---
+# Lo que la fila no diga (forma de pago, precio) sale del edificio.
+
+
+@dataclass
+class CleaningInput:
+    day: date
+    building: str
+    employee: str
+    pay_mode: PayMode | None = None
+    hours: Decimal | None = None
+    hourly_rate: Decimal | None = None
+    amount: Decimal | None = None
+    note: str | None = None
+
+
+@dataclass
+class FeeInput:
+    building: str
+    employee: str
+    amount: Decimal
+
+
+@dataclass
+class NoteInput:
+    employee: str
+    text: str
+    amount: Decimal | None = None
+
+
+@dataclass
+class SaveResult:
+    cleanings: int
+    fees: int
+    notes: int
+    warnings: list[str]  # avisos para el modelo (no impiden guardar)
+
+
 @dataclass
 class EmployeeTotal:
     employee_id: int

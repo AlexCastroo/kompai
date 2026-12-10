@@ -15,7 +15,7 @@ Ver docs/superpowers/specs/2026-12-10-base-de-datos-cuadrantes-design.md
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import and_, exists, func, select
+from sqlalchemy import and_, case, exists, func, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -24,6 +24,7 @@ from app.domain.cleanings import (
     Cleaning,
     CleaningInput,
     Employee,
+    EmployeeTotal,
     FeeInput,
     InvalidCleaningData,
     NoteInput,
@@ -144,6 +145,70 @@ class PostgresCleaningStore:
 
         return SaveResult(len(cleanings), len(fees), len(notes), warnings)
 
+    async def monthly_totals(self, user_id: str, month: date) -> list[EmployeeTotal]:
+        """Lo que cobra cada empleada en un mes (todas, también las que tienen 0).
+
+        Una consulta: tres subconsultas (limpiezas, cuotas, notas) sumadas por
+        empleada y unidas a employees con LEFT JOIN, para que una empleada sin
+        datos ese mes salga igualmente (COALESCE convierte su NULL en 0).
+        """
+        _check_first_day(month)
+        cleaning_sums = (
+            select(
+                CleaningRow.employee_id,
+                # Cada limpieza por horas se redondea a céntimos ANTES de sumar.
+                func.sum(
+                    case(
+                        (CleaningRow.pay_mode == "hourly",
+                         func.round(CleaningRow.hours * CleaningRow.hourly_rate, 2)),
+                        else_=0,
+                    )
+                ).label("hourly"),
+                func.sum(
+                    case((CleaningRow.pay_mode == "fixed", CleaningRow.amount), else_=0)
+                ).label("fixed"),
+            )
+            .where(
+                CleaningRow.user_id == user_id,
+                CleaningRow.day >= month,
+                CleaningRow.day < _next_month(month),
+            )
+            .group_by(CleaningRow.employee_id)
+            .subquery()
+        )
+        fee_sums = _sum_by_employee(MonthlyFeeRow, user_id, month)
+        note_sums = _sum_by_employee(EmployeeNoteRow, user_id, month)  # NULL no suma
+
+        query = (
+            select(
+                EmployeeRow.id,
+                EmployeeRow.name,
+                func.coalesce(cleaning_sums.c.hourly, 0),
+                func.coalesce(cleaning_sums.c.fixed, 0),
+                func.coalesce(fee_sums.c.amount, 0),
+                func.coalesce(note_sums.c.amount, 0),
+            )
+            .outerjoin(cleaning_sums, cleaning_sums.c.employee_id == EmployeeRow.id)
+            .outerjoin(fee_sums, fee_sums.c.employee_id == EmployeeRow.id)
+            .outerjoin(note_sums, note_sums.c.employee_id == EmployeeRow.id)
+            .where(EmployeeRow.user_id == user_id)
+            .order_by(EmployeeRow.name)
+        )
+        async with self._sessions() as session:
+            rows = await session.execute(query)
+            return [
+                EmployeeTotal(
+                    employee_id=employee_id,
+                    name=name,
+                    hourly=Decimal(hourly),
+                    fixed=Decimal(fixed),
+                    fees=Decimal(fees),
+                    adjustments=Decimal(adjustments),
+                    total=Decimal(hourly) + Decimal(fixed) + Decimal(fees) + Decimal(adjustments),
+                )
+                for employee_id, name, hourly, fixed, fees, adjustments in rows
+            ]
+
     async def cleanings(self, user_id: str, month: date) -> list[Cleaning]:
         """Las limpiezas de un mes, por fecha (y por orden de alta el mismo día)."""
         _check_first_day(month)
@@ -158,6 +223,16 @@ class PostgresCleaningStore:
         )
         async with self._sessions() as session:
             return [_to_cleaning(row) for row in await session.scalars(query)]
+
+
+def _sum_by_employee(table, user_id: str, month: date):
+    """Subconsulta: suma de 'amount' por empleada en un mes (cuotas o notas)."""
+    return (
+        select(table.employee_id, func.sum(table.amount).label("amount"))
+        .where(table.user_id == user_id, table.month == month)
+        .group_by(table.employee_id)
+        .subquery()
+    )
 
 
 # --- Nombres ---

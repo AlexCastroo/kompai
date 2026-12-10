@@ -12,6 +12,7 @@ Nunca se registran en el log (llevan nombres e importes).
 Ver docs/superpowers/specs/2026-12-10-base-de-datos-cuadrantes-design.md
 """
 
+import unicodedata
 from datetime import date
 from decimal import Decimal
 
@@ -50,6 +51,11 @@ _CONSTRAINT_MESSAGES = {
     "ck_cleanings_positive": "las horas deben ser mayores que 0 y los importes no pueden ser negativos",
     "uq_monthly_fees_month_building_employee": "ya hay una cuota de esa empleada en ese edificio este mes",
     "ck_monthly_fees_amount": "la cuota no puede ser negativa",
+    "ck_buildings_default_pay_mode": "forma de pago desconocida (hourly, fixed o monthly)",
+    "ck_buildings_default_price": "el precio por defecto no puede ser negativo",
+    # Dos altas a la vez con el mismo nombre: la comprobación previa no basta.
+    "uq_employees_user_name": "ya existe con ese nombre",
+    "uq_buildings_user_name": "ya existe con ese nombre",
 }
 
 
@@ -58,13 +64,13 @@ class PostgresCleaningStore:
         self._sessions = sessions
 
     async def add_employee(self, user_id: str, name: str) -> Employee:
-        name = name.strip()
+        name = _clean_name(name)
         async with self._sessions() as session, session.begin():
             if _key(name) in await _by_name(session, EmployeeRow, user_id):
                 raise InvalidCleaningData(f"Ya existe la empleada «{name}».")
             row = EmployeeRow(user_id=user_id, name=name)
             session.add(row)
-            await session.flush()  # para que Postgres asigne el id
+            await _flush(session, "Empleada")  # también asigna el id
             return Employee(id=row.id, name=row.name)
 
     async def add_building(
@@ -75,7 +81,7 @@ class PostgresCleaningStore:
         schedule: str | None = None,
         default_price: Decimal | None = None,
     ) -> Building:
-        name = name.strip()
+        name = _clean_name(name)
         async with self._sessions() as session, session.begin():
             if _key(name) in await _by_name(session, BuildingRow, user_id):
                 raise InvalidCleaningData(f"Ya existe el edificio «{name}».")
@@ -243,8 +249,18 @@ def _key(name: str) -> str:
 
     Se compara SIEMPRE en Python (alta y guardado), nunca con lower() de Postgres:
     los dos pasan algunas letras a minúsculas de forma distinta ("İ").
+    También sin tildes: "Maria" y "María" son la misma persona (si no, una
+    falta de tilde crearía una segunda empleada y partiría sus cuentas).
     """
-    return name.strip().lower()
+    decomposed = unicodedata.normalize("NFKD", name.strip().lower())
+    return "".join(c for c in decomposed if not unicodedata.combining(c))
+
+
+def _clean_name(name: str) -> str:
+    name = name.strip()
+    if not name:
+        raise InvalidCleaningData("El nombre no puede estar vacío.")
+    return name
 
 
 async def _by_name(session: AsyncSession, table, user_id: str) -> dict:
@@ -254,6 +270,7 @@ async def _by_name(session: AsyncSession, table, user_id: str) -> dict:
 
 def _check_names_exist(cleanings, fees, notes, employees: dict, buildings: dict) -> None:
     missing: list[str] = []  # en orden de aparición y sin repetir
+    seen: set[tuple[str, str]] = set()  # "Marta" y "marta" son el mismo nombre
     for kind, name, known in [
         *[("empleada", c.employee, employees) for c in cleanings],
         *[("edificio", c.building, buildings) for c in cleanings],
@@ -261,9 +278,9 @@ def _check_names_exist(cleanings, fees, notes, employees: dict, buildings: dict)
         *[("edificio", f.building, buildings) for f in fees],
         *[("empleada", n.employee, employees) for n in notes],
     ]:
-        label = f"{kind} «{name.strip()}»"
-        if _key(name) not in known and label not in missing:
-            missing.append(label)
+        if _key(name) not in known and (kind, _key(name)) not in seen:
+            seen.add((kind, _key(name)))
+            missing.append(f"{kind} «{name.strip()}»")
     if missing:
         raise InvalidCleaningData(
             f"No existen: {', '.join(missing)}. Pregunta si hay que darlos de alta."

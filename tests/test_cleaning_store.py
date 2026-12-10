@@ -1,5 +1,6 @@
 """Cuadrantes (Hito 13): alta de nombres y guardado de un mes en bloque."""
 
+import logging
 from datetime import date
 from decimal import Decimal
 
@@ -196,6 +197,7 @@ async def test_notes_are_saved(store):
 
 
 async def test_errors_do_not_log_personal_data(store, caplog):
+    caplog.set_level(logging.DEBUG)  # todos los niveles: si algo registra nombres, se ve
     row = CleaningInput(date(2027, 1, 7), "Calle Sol 4", "Ana", hours=Decimal("3"))
 
     with pytest.raises(InvalidCleaningData):
@@ -229,3 +231,47 @@ async def test_connection_errors_are_not_reported_as_bad_rows(store, monkeypatch
         await store.save_month(
             ANA, JAN, [CleaningInput(date(2027, 1, 7), "Calle Sol 4", "Ana", hours=Decimal("3"))]
         )
+
+
+async def test_names_ignore_accents(store):
+    result = await store.save_month(
+        ANA, JAN, [CleaningInput(date(2027, 1, 7), "Martin Belda 32", "lucia")]
+    )
+
+    assert result.cleanings == 1
+
+
+async def test_add_employee_rejects_same_name_without_accent(store):
+    await store.add_employee(ANA, "María")
+
+    with pytest.raises(InvalidCleaningData, match="Ya existe"):
+        await store.add_employee(ANA, "Maria")
+
+
+async def test_add_employee_rejects_empty_name(store):
+    with pytest.raises(InvalidCleaningData, match="El nombre no puede estar vacío."):
+        await store.add_employee(ANA, "   ")
+    with pytest.raises(InvalidCleaningData, match="El nombre no puede estar vacío."):
+        await store.add_building(ANA, "   ", "fixed")
+
+
+async def test_negative_default_price_is_rejected(store):
+    with pytest.raises(InvalidCleaningData, match="precio"):
+        await store.add_building(ANA, "Calle Luna 3", "fixed", None, Decimal("-1"))
+
+
+async def test_invalid_building_pay_mode_has_clear_message(store):
+    with pytest.raises(InvalidCleaningData, match="forma de pago"):
+        await store.add_building(ANA, "Calle Luna 3", "weekly")
+
+
+async def test_unknown_names_listed_once_ignoring_case(store):
+    rows = [
+        CleaningInput(date(2027, 1, 7), "Calle Sol 4", "Marta", hours=Decimal("1")),
+        CleaningInput(date(2027, 1, 8), "Calle Sol 4", "marta", hours=Decimal("1")),
+    ]
+
+    with pytest.raises(InvalidCleaningData) as error:
+        await store.save_month(ANA, JAN, rows)
+
+    assert str(error.value).count("arta»") == 1

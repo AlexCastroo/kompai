@@ -102,6 +102,9 @@ class BuildingRow(Base):
     __table_args__ = (
         UniqueConstraint("user_id", "name", name="uq_buildings_user_name"),
         CheckConstraint(f"default_pay_mode IN {_PAY_MODES}", name="ck_buildings_default_pay_mode"),
+        CheckConstraint(
+            "default_price IS NULL OR default_price >= 0", name="ck_buildings_default_price"
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)

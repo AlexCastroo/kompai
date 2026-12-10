@@ -203,3 +203,29 @@ async def test_errors_do_not_log_personal_data(store, caplog):
 
     assert "Calle Sol" not in caplog.text
     assert ANA not in caplog.text
+
+
+async def test_duplicate_check_uses_same_rule_as_save_month(store):
+    # Postgres y Python pasan "İ" a minúsculas de forma distinta. El alta debe usar
+    # la MISMA regla que save_month: si no, habría dos empleadas con la misma clave
+    # y las limpiezas podrían ir a la equivocada.
+    await store.add_employee(ANA, "İnés")  # "İnés"
+
+    with pytest.raises(InvalidCleaningData, match="Ya existe"):
+        await store.add_employee(ANA, "İnés".lower())  # "i̇nés" (i + punto)
+
+
+async def test_connection_errors_are_not_reported_as_bad_rows(store, monkeypatch):
+    # Si se cae Postgres, el modelo NO debe pedir a la madre que corrija una fila buena.
+    from sqlalchemy.exc import OperationalError
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    async def broken_flush(self, *args, **kwargs):
+        raise OperationalError("INSERT ...", {}, Exception("conexión perdida"))
+
+    monkeypatch.setattr(AsyncSession, "flush", broken_flush)
+
+    with pytest.raises(OperationalError):
+        await store.save_month(
+            ANA, JAN, [CleaningInput(date(2027, 1, 7), "Calle Sol 4", "Ana", hours=Decimal("3"))]
+        )

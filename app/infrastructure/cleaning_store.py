@@ -16,7 +16,7 @@ from datetime import date
 from decimal import Decimal
 
 from sqlalchemy import and_, case, exists, func, select
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.domain.cleanings import (
@@ -60,7 +60,7 @@ class PostgresCleaningStore:
     async def add_employee(self, user_id: str, name: str) -> Employee:
         name = name.strip()
         async with self._sessions() as session, session.begin():
-            if await _find(session, EmployeeRow, user_id, name) is not None:
+            if _key(name) in await _by_name(session, EmployeeRow, user_id):
                 raise InvalidCleaningData(f"Ya existe la empleada «{name}».")
             row = EmployeeRow(user_id=user_id, name=name)
             session.add(row)
@@ -77,7 +77,7 @@ class PostgresCleaningStore:
     ) -> Building:
         name = name.strip()
         async with self._sessions() as session, session.begin():
-            if await _find(session, BuildingRow, user_id, name) is not None:
+            if _key(name) in await _by_name(session, BuildingRow, user_id):
                 raise InvalidCleaningData(f"Ya existe el edificio «{name}».")
             row = BuildingRow(
                 user_id=user_id,
@@ -239,13 +239,12 @@ def _sum_by_employee(table, user_id: str, month: date):
 
 
 def _key(name: str) -> str:
-    """Clave para comparar nombres: sin mayúsculas ni espacios al principio/final."""
+    """Clave para comparar nombres: sin mayúsculas ni espacios al principio/final.
+
+    Se compara SIEMPRE en Python (alta y guardado), nunca con lower() de Postgres:
+    los dos pasan algunas letras a minúsculas de forma distinta ("İ").
+    """
     return name.strip().lower()
-
-
-async def _find(session: AsyncSession, table, user_id: str, name: str):
-    query = select(table).where(table.user_id == user_id, func.lower(table.name) == _key(name))
-    return await session.scalar(query)
 
 
 async def _by_name(session: AsyncSession, table, user_id: str) -> dict:
@@ -322,7 +321,9 @@ async def _flush(session: AsyncSession, prefix: str) -> None:
     """Envía a Postgres lo pendiente y traduce el error a algo que entienda el modelo."""
     try:
         await session.flush()
-    except DBAPIError as exc:
+    # Solo errores de los DATOS. Si se cae la conexión (OperationalError), el error
+    # sigue su camino: no hay que pedir a la madre que corrija una fila buena.
+    except (IntegrityError, DataError) as exc:
         detail = next(
             (text for name, text in _CONSTRAINT_MESSAGES.items() if name in str(exc.orig)),
             "no se puede guardar (algún valor no es válido)",

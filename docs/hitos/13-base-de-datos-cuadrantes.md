@@ -1,6 +1,6 @@
 # Hito 13: Base de datos de los cuadrantes de limpieza
 
-**Estado:** ✅ Hecho (2026-12-10) · tablas, almacén y total mensual con tests contra Postgres · 153 tests · **todavía sin herramientas del agente** (siguiente hito)
+**Estado:** ✅ Hecho (2026-12-10) · tablas, almacén y total mensual con tests contra Postgres · 155 tests · **todavía sin herramientas del agente** (siguiente hito)
 
 Diseño aprobado: [specs/2026-12-10-base-de-datos-cuadrantes-design.md](../superpowers/specs/2026-12-10-base-de-datos-cuadrantes-design.md) · plan: [plans/2026-12-10-hito-13-base-de-datos-cuadrantes.md](../superpowers/plans/2026-12-10-hito-13-base-de-datos-cuadrantes.md)
 

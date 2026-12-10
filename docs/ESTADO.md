@@ -1,6 +1,6 @@
 # Estado del proyecto (para retomar)
 
-**Última actualización:** 2026-12-10 · Kompai en producción · **Hito 13 hecho** (base de datos de los cuadrantes, rama `hito-13-base-de-datos-cuadrantes`) · siguiente: herramientas del agente sobre esas tablas
+**Última actualización:** 2026-12-10 · Kompai en producción · **Hito 14 hecho** (herramientas de los cuadrantes: Kompai guarda, consulta y corrige cuadrantes por WhatsApp) · siguiente: PDF / Drive / foto del folio
 
 ## Dónde estamos
 
@@ -18,7 +18,8 @@
 | 9. Tareas en el contexto (menos vueltas) | ✅ Hecho (−24 a −30 % de tokens; editar en 2 vueltas, consultar en 1) |
 | 10. Despliegue en el VPS (`kompai.aceconnect.es`) | ✅ En producción (2026-12-08): `/opt/kompai`, número de prueba +1 555-184-6515, token permanente, WABA suscrita a la app |
 | 11. Lista de números autorizados | ⏸️ En pausa (2026-12-10): se retoma cuando la madre esté disponible |
-| 13. Base de datos de los cuadrantes | ✅ Hecho (2026-12-10): 5 tablas (migración `0003`), guardado de un mes en bloque por nombres, total mensual en SQL · 155 tests · [hitos/13-base-de-datos-cuadrantes.md](hitos/13-base-de-datos-cuadrantes.md) |
+| 13. Base de datos de los cuadrantes | ✅ Hecho (2026-12-10): 5 tablas (migración `0003`), guardado de un mes en bloque por nombres, total mensual en SQL · [hitos/13-base-de-datos-cuadrantes.md](hitos/13-base-de-datos-cuadrantes.md) |
+| 14. Herramientas de los cuadrantes | ✅ Hecho (2026-12-10): 7 herramientas, guardar sin confirmar, calendario en el prompt, nombres sin tildes, migración `0004` · verificado con OpenAI real · 187 tests · +1.200 tokens por llamada · [hitos/14-herramientas-cuadrantes.md](hitos/14-herramientas-cuadrantes.md) |
 
 Kompai **guarda, consulta, edita y completa tareas** (ve las pendientes sin pedirlas) y **recuerda los mensajes recientes** (máx. 10, reinicio tras 6 h sin escribir, solo texto).
 Los mensajes seguidos de una misma usuaria se procesan en orden (candado por usuaria).
@@ -37,6 +38,8 @@ Decisiones tomadas (2026-12-08/10):
 - **PDF con plantilla HTML → PDF**, código normal: sin "agente" ni "modelo personalizado".
 - **Drive mediante MCP** (cambio del 2026-12-10, para practicar MCP): Kompai es el *cliente* MCP en su agent loop. ⚠️ Los servidores MCP de Drive de la comunidad suelen pedir acceso a **todo** el Drive: auditar, buscar uno con permisos mínimos o escribir el nuestro.
 - **Simplicidad ante todo:** el modelo trabaja con nombres y guarda un mes en una llamada (`save_month`).
+- **Guardar sin confirmar** (Hito 14, decisión de la usuaria): se corrige con `get_month` + `delete_entry`; solo se pregunta antes de altas nuevas. **Asignación = limpiezas** (sin tabla de asignaciones; cada mes se apunta entero). Sin lista de nombres en el prompt.
+- **Pendiente de medir:** el coste extra de las herramientas de cuadrantes (+1.200 tokens por llamada) y si el *prompt caching* lo compensa.
 - **Embeddings, después:** para texto libre (notas, documentos). Las preguntas numéricas van con SQL.
 
 **Pendiente de la usuaria:**
@@ -45,7 +48,7 @@ Decisiones tomadas (2026-12-08/10):
 3. ¿Para quién es el PDF? (la madre, cada empleada, imprimir)
 
 **Orden de hitos:**
-11. Números autorizados (⏸️) · 12. Notas de voz entrantes · ~~13. Base de datos de los cuadrantes~~ ✅ · 14. Herramientas del agente sobre los cuadrantes (guardar, consultar totales, editar) · 15. Cliente MCP + Drive · 16. PDF vistoso → Drive + WhatsApp · 17. Foto del folio → datos (con confirmación) · luego perfil de la madre, embeddings, recordatorios.
+11. Números autorizados (⏸️) · 12. Notas de voz entrantes · ~~13. Base de datos de los cuadrantes~~ ✅ · ~~14. Herramientas de los cuadrantes~~ ✅ · 15. Cliente MCP + Drive · 16. PDF vistoso → Drive + WhatsApp · 17. Foto del folio → datos (con confirmación) · luego perfil de la madre, embeddings, recordatorios.
 
 **Portfolio (en paralelo):** repo público, README para reclutadores, vídeo de demo, CI, panel web más adelante.
 
@@ -90,7 +93,7 @@ uv run fastapi dev                  # si dice "No se puede conectar con PostgreS
 ngrok http 127.0.0.1:8000 --url=congruent-rene-unfletched.ngrok-free.dev
 
 # Terminal 3: pruebas
-uv run pytest                                                         # 155 tests (algunos con Postgres; sin Docker se saltan)
+uv run pytest                                                         # 187 tests (algunos con Postgres; sin Docker se saltan)
 uv run python -m scripts.ask_ai                                       # agente en modo conversación
 uv run python -m scripts.simulate_message <tu_numero_sin_+> "Hola"    # flujo completo → móvil
 ```

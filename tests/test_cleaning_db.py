@@ -99,3 +99,14 @@ async def test_cannot_delete_employee_with_cleanings(engine):
     with pytest.raises(IntegrityError):
         async with engine.begin() as conn:
             await conn.execute(text("DELETE FROM employees"))
+
+
+async def test_building_price_check_exists(engine):
+    with pytest.raises(IntegrityError, match="ck_buildings_default_price"):
+        async with engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO buildings (user_id, name, default_pay_mode, default_price) "
+                    f"VALUES ('{ANA}', 'Calle Luna 3', 'fixed', -1)"
+                )
+            )

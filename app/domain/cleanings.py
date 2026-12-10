@@ -13,6 +13,8 @@ from typing import Literal
 
 # hourly = por horas · fixed = precio cerrado por limpieza · monthly = cuota mensual
 PayMode = Literal["hourly", "fixed", "monthly"]
+# Lo que se puede borrar por id (Hito 14).
+EntryKind = Literal["cleaning", "fee", "note"]
 
 
 class InvalidCleaningData(ValueError):
@@ -116,3 +118,44 @@ class EmployeeTotal:
     fees: Decimal
     adjustments: Decimal
     total: Decimal
+
+
+# --- Vista de un mes (Hito 14): con nombres en vez de ids de empleada/edificio ---
+
+
+@dataclass
+class CleaningView:
+    id: int
+    day: date
+    building: str
+    employee: str
+    pay_mode: PayMode
+    hours: Decimal | None
+    hourly_rate: Decimal | None
+    amount: Decimal | None
+    note: str | None
+
+
+@dataclass
+class FeeView:
+    id: int
+    building: str
+    employee: str
+    amount: Decimal
+
+
+@dataclass
+class NoteView:
+    id: int
+    employee: str
+    text: str
+    amount: Decimal | None
+
+
+@dataclass
+class MonthView:
+    month: date
+    cleanings: list[CleaningView]
+    fees: list[FeeView]
+    notes: list[NoteView]
+    totals: list[EmployeeTotal]

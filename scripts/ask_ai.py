@@ -7,6 +7,11 @@ Uso:
     uv run python -m scripts.ask_ai "Hola, ¿qué día es hoy?"       # un solo mensaje
     uv run python -m scripts.ask_ai                                # modo conversación
     uv run python -m scripts.ask_ai --show-prompt "Hola"           # ver el system prompt
+    uv run python -m scripts.ask_ai --cuadrantes                   # con los cuadrantes (Hito 14)
+
+Con --cuadrantes, el agente tiene también las herramientas de los cuadrantes y
+los guarda en la base de DESARROLLO (DATABASE_URL del .env, usuaria "terminal").
+Necesita Docker abierto y las migraciones aplicadas (uv run alembic upgrade head).
 
 En modo conversación, las tareas y el historial se mantienen mientras el script
 esté abierto (los almacenes están en memoria). El agente ve los mensajes recientes
@@ -25,19 +30,26 @@ from openai import AsyncOpenAI
 from app.ai.agent import Agent
 from app.ai.prompts import build_instructions
 from app.config import get_settings
+from app.infrastructure.cleaning_store import PostgresCleaningStore
+from app.infrastructure.db import make_engine, make_session_factory
 from app.infrastructure.conversation_store import InMemoryConversationStore
 from app.infrastructure.task_store import InMemoryTaskStore
 
 LOCAL_USER = "terminal"  # user_id para las pruebas desde la terminal
 
 
-async def main(text: str | None, show_prompt: bool) -> None:
+async def main(text: str | None, show_prompt: bool, cuadrantes: bool = False) -> None:
     settings = get_settings()
 
     if show_prompt:
         print("=== SYSTEM PROMPT ===")
-        print(build_instructions(datetime.now(ZoneInfo(settings.timezone)), []))  # sin tareas: solo el prompt base
+        now = datetime.now(ZoneInfo(settings.timezone))
+        print(build_instructions(now, [], with_cleanings=cuadrantes))  # sin tareas: solo el prompt base
         print()
+
+    # Cuadrantes (Hito 14): en la base de desarrollo, no en memoria.
+    engine = make_engine(settings.database_url.get_secret_value()) if cuadrantes else None
+    cleanings = PostgresCleaningStore(make_session_factory(engine)) if engine else None
 
     store = InMemoryTaskStore()
     conversations = InMemoryConversationStore(
@@ -57,6 +69,7 @@ async def main(text: str | None, show_prompt: bool) -> None:
             timezone=settings.timezone,
             max_output_tokens=settings.openai_max_output_tokens,
             reasoning_effort=settings.openai_reasoning_effort,
+            cleanings=cleanings,
         )
 
         async def ask(message: str) -> None:
@@ -75,27 +88,37 @@ async def main(text: str | None, show_prompt: bool) -> None:
             print(f"[historial: {len(history)} mensaje(s)]")
             print()
 
-        if text:
-            await ask(text)
-            return
+        try:
+            if text:
+                await ask(text)
+                return
 
-        print("Modo conversación. Escribe 'salir' para terminar.\n")
-        while True:
-            message = input("TÚ: ").strip()
-            if message.lower() in {"salir", "exit", "quit"}:
-                break
-            if message:
-                await ask(message)
+            print("Modo conversación. Escribe 'salir' para terminar.\n")
+            while True:
+                try:
+                    message = input("TÚ: ").strip()
+                except EOFError:  # entrada redirigida desde un archivo: se acabó
+                    break
+                if message.lower() in {"salir", "exit", "quit"}:
+                    break
+                if message:
+                    await ask(message)
+        finally:
+            if engine:
+                await engine.dispose()
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Habla con el agente de Kompai.")
     parser.add_argument("text", nargs="?", help="Mensaje (si se omite: modo conversación)")
     parser.add_argument("--show-prompt", action="store_true", help="Mostrar el system prompt")
+    parser.add_argument(
+        "--cuadrantes", action="store_true", help="Con las herramientas de los cuadrantes (base de desarrollo)"
+    )
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="LOG: %(message)s")
     for noisy in ("httpx", "httpx2"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
-    asyncio.run(main(args.text, args.show_prompt))
+    asyncio.run(main(args.text, args.show_prompt, args.cuadrantes))

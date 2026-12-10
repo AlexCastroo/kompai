@@ -107,3 +107,49 @@ def test_empty_list_is_trustworthy():
     instructions = build_instructions(NOW, [])
 
     assert "Si la lista dice «ninguna», no tiene nada pendiente" in instructions
+
+
+# --- Hito 14: cuadrantes (reglas y calendario) ---
+
+
+def test_calendar_section_current_and_next_month():
+    from app.ai.prompts import calendar_section
+
+    calendar = calendar_section(NOW)
+
+    assert "Noviembre 2026 — lunes: 2, 9, 16, 23, 30" in calendar
+    assert "jueves: 5, 12, 19, 26" in calendar
+    assert "Diciembre 2026 — lunes: 7, 14, 21, 28" in calendar
+    assert "jueves: 3, 10, 17, 24, 31" in calendar
+
+
+def test_calendar_crosses_year():
+    from app.ai.prompts import calendar_section
+
+    lines = calendar_section(datetime(2026, 12, 10, 9, 0, tzinfo=MADRID)).splitlines()
+
+    assert lines[-1].startswith("Enero 2027 — lunes: 4, 11, 18, 25")
+
+
+def test_cleaning_rules_only_when_enabled():
+    with_cleanings = build_instructions(NOW, [], with_cleanings=True)
+
+    assert "get_month" in with_cleanings
+    assert "Noviembre 2026 —" in with_cleanings
+    assert "get_month" not in build_instructions(NOW, [])
+    assert "Noviembre 2026 —" not in build_instructions(NOW, [])
+
+
+def test_tasks_stay_at_the_end_with_cleanings():
+    instructions = build_instructions(NOW, [], with_cleanings=True)
+
+    assert instructions.endswith("Tareas pendientes ahora: ninguna.")
+
+
+def test_assigning_with_weekdays_saves_the_cleanings_too():
+    # Prueba real (Hito 14): con "todos los jueves por 130 €/mes" el modelo puso la
+    # cuota pero NO apuntó los jueves. La regla tiene que decir las dos cosas.
+    instructions = build_instructions(NOW, [], with_cleanings=True)
+
+    assert "set_monthly_fee" in instructions
+    assert "add_cleanings" in instructions

@@ -12,6 +12,7 @@ Nunca se registran en el log (llevan nombres e importes).
 Ver docs/superpowers/specs/2026-12-10-base-de-datos-cuadrantes-design.md
 """
 
+import unicodedata
 from datetime import date
 from decimal import Decimal
 
@@ -23,11 +24,17 @@ from app.domain.cleanings import (
     Building,
     Cleaning,
     CleaningInput,
+    CleaningView,
     Employee,
     EmployeeTotal,
+    EntryKind,
     FeeInput,
+    FeeView,
     InvalidCleaningData,
+    MonthlyFee,
+    MonthView,
     NoteInput,
+    NoteView,
     PayMode,
     SaveResult,
 )
@@ -50,6 +57,11 @@ _CONSTRAINT_MESSAGES = {
     "ck_cleanings_positive": "las horas deben ser mayores que 0 y los importes no pueden ser negativos",
     "uq_monthly_fees_month_building_employee": "ya hay una cuota de esa empleada en ese edificio este mes",
     "ck_monthly_fees_amount": "la cuota no puede ser negativa",
+    "ck_buildings_default_pay_mode": "forma de pago desconocida (hourly, fixed o monthly)",
+    "ck_buildings_default_price": "el precio por defecto no puede ser negativo",
+    # Dos altas a la vez con el mismo nombre: la comprobación previa no basta.
+    "uq_employees_user_name": "ya existe con ese nombre",
+    "uq_buildings_user_name": "ya existe con ese nombre",
 }
 
 
@@ -58,13 +70,13 @@ class PostgresCleaningStore:
         self._sessions = sessions
 
     async def add_employee(self, user_id: str, name: str) -> Employee:
-        name = name.strip()
+        name = _clean_name(name)
         async with self._sessions() as session, session.begin():
             if _key(name) in await _by_name(session, EmployeeRow, user_id):
                 raise InvalidCleaningData(f"Ya existe la empleada «{name}».")
             row = EmployeeRow(user_id=user_id, name=name)
             session.add(row)
-            await session.flush()  # para que Postgres asigne el id
+            await _flush(session, "Empleada")  # también asigna el id
             return Employee(id=row.id, name=row.name)
 
     async def add_building(
@@ -75,7 +87,7 @@ class PostgresCleaningStore:
         schedule: str | None = None,
         default_price: Decimal | None = None,
     ) -> Building:
-        name = name.strip()
+        name = _clean_name(name)
         async with self._sessions() as session, session.begin():
             if _key(name) in await _by_name(session, BuildingRow, user_id):
                 raise InvalidCleaningData(f"Ya existe el edificio «{name}».")
@@ -209,6 +221,111 @@ class PostgresCleaningStore:
                 for employee_id, name, hourly, fixed, fees, adjustments in rows
             ]
 
+    async def set_monthly_fee(
+        self, user_id: str, month: date, building: str, employee: str, amount: Decimal
+    ) -> tuple[MonthlyFee, Decimal | None]:
+        """Pone la cuota de una empleada en un edificio ese mes (Hito 14).
+
+        Si ya había una, la SUSTITUYE y devuelve el importe anterior (para que
+        Kompai pueda decir "antes 130, ahora 140"); si no, devuelve None.
+        """
+        _check_first_day(month)
+        async with self._sessions() as session, session.begin():
+            employees = await _by_name(session, EmployeeRow, user_id)
+            buildings = await _by_name(session, BuildingRow, user_id)
+            _check_names_exist([], [FeeInput(building, employee, amount)], [], employees, buildings)
+            building_id = buildings[_key(building)].id
+            employee_id = employees[_key(employee)].id
+            row = await session.scalar(
+                select(MonthlyFeeRow).where(
+                    MonthlyFeeRow.month == month,
+                    MonthlyFeeRow.building_id == building_id,
+                    MonthlyFeeRow.employee_id == employee_id,
+                )
+            )
+            previous = None if row is None else row.amount
+            if row is None:
+                row = MonthlyFeeRow(
+                    user_id=user_id,
+                    month=month,
+                    building_id=building_id,
+                    employee_id=employee_id,
+                    amount=amount,
+                )
+                session.add(row)
+            else:
+                row.amount = amount
+            await _flush(session, "Cuota")
+            await session.refresh(row)  # el importe tal como lo guarda Postgres (2 decimales)
+            return (
+                MonthlyFee(row.id, row.month, row.building_id, row.employee_id, row.amount),
+                previous,
+            )
+
+    async def delete_entry(self, user_id: str, kind: EntryKind, entry_id: int) -> str | None:
+        """Borra una limpieza, cuota o nota y devuelve QUÉ ha borrado, en una frase.
+
+        Sin confirmación previa, decirlo es la única forma de que la usuaria note
+        si se borró otra cosa. None si no existe o es de otra usuaria.
+        """
+        table = {"cleaning": CleaningRow, "fee": MonthlyFeeRow, "note": EmployeeNoteRow}[kind]
+        async with self._sessions() as session, session.begin():
+            # Filtramos por id Y user_id: nunca se borra nada de otra usuaria.
+            row = await session.scalar(
+                select(table).where(table.id == entry_id, table.user_id == user_id)
+            )
+            if row is None:
+                return None
+            description = await _describe(session, kind, row)
+            await session.delete(row)
+            return description
+
+    async def month_view(self, user_id: str, month: date) -> MonthView:
+        """Todo lo de un mes, con nombres e ids (para consultar y para borrar)."""
+        _check_first_day(month)
+        cleanings_query = (
+            select(CleaningRow, BuildingRow.name, EmployeeRow.name)
+            .join(BuildingRow, BuildingRow.id == CleaningRow.building_id)
+            .join(EmployeeRow, EmployeeRow.id == CleaningRow.employee_id)
+            .where(
+                CleaningRow.user_id == user_id,
+                CleaningRow.day >= month,
+                CleaningRow.day < _next_month(month),
+            )
+            .order_by(CleaningRow.day, CleaningRow.id)
+        )
+        fees_query = (
+            select(MonthlyFeeRow, BuildingRow.name, EmployeeRow.name)
+            .join(BuildingRow, BuildingRow.id == MonthlyFeeRow.building_id)
+            .join(EmployeeRow, EmployeeRow.id == MonthlyFeeRow.employee_id)
+            .where(MonthlyFeeRow.user_id == user_id, MonthlyFeeRow.month == month)
+            .order_by(MonthlyFeeRow.id)
+        )
+        notes_query = (
+            select(EmployeeNoteRow, EmployeeRow.name)
+            .join(EmployeeRow, EmployeeRow.id == EmployeeNoteRow.employee_id)
+            .where(EmployeeNoteRow.user_id == user_id, EmployeeNoteRow.month == month)
+            .order_by(EmployeeNoteRow.id)
+        )
+        async with self._sessions() as session:
+            cleanings = [
+                CleaningView(
+                    c.id, c.day, building, employee, c.pay_mode,
+                    c.hours, c.hourly_rate, c.amount, c.note,
+                )
+                for c, building, employee in await session.execute(cleanings_query)
+            ]
+            fees = [
+                FeeView(f.id, building, employee, f.amount)
+                for f, building, employee in await session.execute(fees_query)
+            ]
+            notes = [
+                NoteView(n.id, employee, n.text, n.amount)
+                for n, employee in await session.execute(notes_query)
+            ]
+        totals = await self.monthly_totals(user_id, month)
+        return MonthView(month, cleanings, fees, notes, totals)
+
     async def cleanings(self, user_id: str, month: date) -> list[Cleaning]:
         """Las limpiezas de un mes, por fecha (y por orden de alta el mismo día)."""
         _check_first_day(month)
@@ -223,6 +340,17 @@ class PostgresCleaningStore:
         )
         async with self._sessions() as session:
             return [_to_cleaning(row) for row in await session.scalars(query)]
+
+
+async def _describe(session: AsyncSession, kind: EntryKind, row) -> str:
+    """Frase corta de una fila, con nombres (para decir qué se ha borrado)."""
+    employee = await session.get(EmployeeRow, row.employee_id)
+    if kind == "note":
+        return f"nota «{row.text}» de {employee.name} ({row.month:%Y-%m})"
+    building = await session.get(BuildingRow, row.building_id)
+    if kind == "fee":
+        return f"cuota de {row.amount:.2f} € de {employee.name} en {building.name} ({row.month:%Y-%m})"
+    return f"limpieza del {row.day.isoformat()} de {employee.name} en {building.name}"
 
 
 def _sum_by_employee(table, user_id: str, month: date):
@@ -243,8 +371,18 @@ def _key(name: str) -> str:
 
     Se compara SIEMPRE en Python (alta y guardado), nunca con lower() de Postgres:
     los dos pasan algunas letras a minúsculas de forma distinta ("İ").
+    También sin tildes: "Maria" y "María" son la misma persona (si no, una
+    falta de tilde crearía una segunda empleada y partiría sus cuentas).
     """
-    return name.strip().lower()
+    decomposed = unicodedata.normalize("NFKD", name.strip().lower())
+    return "".join(c for c in decomposed if not unicodedata.combining(c))
+
+
+def _clean_name(name: str) -> str:
+    name = name.strip()
+    if not name:
+        raise InvalidCleaningData("El nombre no puede estar vacío.")
+    return name
 
 
 async def _by_name(session: AsyncSession, table, user_id: str) -> dict:
@@ -254,6 +392,7 @@ async def _by_name(session: AsyncSession, table, user_id: str) -> dict:
 
 def _check_names_exist(cleanings, fees, notes, employees: dict, buildings: dict) -> None:
     missing: list[str] = []  # en orden de aparición y sin repetir
+    seen: set[tuple[str, str]] = set()  # "Marta" y "marta" son el mismo nombre
     for kind, name, known in [
         *[("empleada", c.employee, employees) for c in cleanings],
         *[("edificio", c.building, buildings) for c in cleanings],
@@ -261,9 +400,9 @@ def _check_names_exist(cleanings, fees, notes, employees: dict, buildings: dict)
         *[("edificio", f.building, buildings) for f in fees],
         *[("empleada", n.employee, employees) for n in notes],
     ]:
-        label = f"{kind} «{name.strip()}»"
-        if _key(name) not in known and label not in missing:
-            missing.append(label)
+        if _key(name) not in known and (kind, _key(name)) not in seen:
+            seen.add((kind, _key(name)))
+            missing.append(f"{kind} «{name.strip()}»")
     if missing:
         raise InvalidCleaningData(
             f"No existen: {', '.join(missing)}. Pregunta si hay que darlos de alta."

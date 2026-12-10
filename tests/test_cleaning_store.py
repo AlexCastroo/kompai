@@ -1,5 +1,6 @@
 """Cuadrantes (Hito 13): alta de nombres y guardado de un mes en bloque."""
 
+import logging
 from datetime import date
 from decimal import Decimal
 
@@ -196,6 +197,7 @@ async def test_notes_are_saved(store):
 
 
 async def test_errors_do_not_log_personal_data(store, caplog):
+    caplog.set_level(logging.DEBUG)  # todos los niveles: si algo registra nombres, se ve
     row = CleaningInput(date(2027, 1, 7), "Calle Sol 4", "Ana", hours=Decimal("3"))
 
     with pytest.raises(InvalidCleaningData):
@@ -229,3 +231,119 @@ async def test_connection_errors_are_not_reported_as_bad_rows(store, monkeypatch
         await store.save_month(
             ANA, JAN, [CleaningInput(date(2027, 1, 7), "Calle Sol 4", "Ana", hours=Decimal("3"))]
         )
+
+
+async def test_names_ignore_accents(store):
+    result = await store.save_month(
+        ANA, JAN, [CleaningInput(date(2027, 1, 7), "Martin Belda 32", "lucia")]
+    )
+
+    assert result.cleanings == 1
+
+
+async def test_add_employee_rejects_same_name_without_accent(store):
+    await store.add_employee(ANA, "María")
+
+    with pytest.raises(InvalidCleaningData, match="Ya existe"):
+        await store.add_employee(ANA, "Maria")
+
+
+async def test_add_employee_rejects_empty_name(store):
+    with pytest.raises(InvalidCleaningData, match="El nombre no puede estar vacío."):
+        await store.add_employee(ANA, "   ")
+    with pytest.raises(InvalidCleaningData, match="El nombre no puede estar vacío."):
+        await store.add_building(ANA, "   ", "fixed")
+
+
+async def test_negative_default_price_is_rejected(store):
+    with pytest.raises(InvalidCleaningData, match="precio"):
+        await store.add_building(ANA, "Calle Luna 3", "fixed", None, Decimal("-1"))
+
+
+async def test_invalid_building_pay_mode_has_clear_message(store):
+    with pytest.raises(InvalidCleaningData, match="forma de pago"):
+        await store.add_building(ANA, "Calle Luna 3", "weekly")
+
+
+async def test_unknown_names_listed_once_ignoring_case(store):
+    rows = [
+        CleaningInput(date(2027, 1, 7), "Calle Sol 4", "Marta", hours=Decimal("1")),
+        CleaningInput(date(2027, 1, 8), "Calle Sol 4", "marta", hours=Decimal("1")),
+    ]
+
+    with pytest.raises(InvalidCleaningData) as error:
+        await store.save_month(ANA, JAN, rows)
+
+    assert str(error.value).count("arta»") == 1
+
+
+# --- Hito 14: cuota que se sustituye, borrar y vista del mes ---
+
+
+async def test_set_monthly_fee_creates_then_replaces(store, engine):
+    fee, previous = await store.set_monthly_fee(ANA, JAN, "Martín Belda 32", "Lucía", Decimal("130"))
+    assert (fee.amount, previous) == (Decimal("130.00"), None)
+
+    fee, previous = await store.set_monthly_fee(ANA, JAN, "martin belda 32", "lucia", Decimal("140"))
+    assert (fee.amount, previous) == (Decimal("140.00"), Decimal("130.00"))
+    assert await _count(engine, "monthly_fees") == 1
+
+
+async def test_set_monthly_fee_unknown_names(store):
+    with pytest.raises(InvalidCleaningData, match="No existen"):
+        await store.set_monthly_fee(ANA, JAN, "Martín Belda 32", "Marta", Decimal("130"))
+
+
+async def test_delete_entry_removes_cleaning(store):
+    await store.save_month(ANA, JAN, [CleaningInput(date(2027, 1, 7), "Martín Belda 32", "Lucía")])
+
+    # Dice QUÉ ha borrado: sin confirmación previa, es la única forma de que la
+    # usuaria note si el modelo borró otra cosa (revisión del Hito 14).
+    assert await store.delete_entry(ANA, "cleaning", 1) == "limpieza del 2027-01-07 de Lucía en Martín Belda 32"
+    assert await store.cleanings(ANA, JAN) == []
+
+
+async def test_delete_entry_of_another_user_is_not_found(store):
+    await store.save_month(ANA, JAN, [CleaningInput(date(2027, 1, 7), "Martín Belda 32", "Lucía")])
+
+    assert await store.delete_entry(LUIS, "cleaning", 1) is None
+    assert len(await store.cleanings(ANA, JAN)) == 1
+
+
+async def test_delete_entry_fee_and_note(store):
+    await store.set_monthly_fee(ANA, JAN, "Martín Belda 32", "Lucía", Decimal("130"))
+    await store.save_month(ANA, JAN, [], notes=[NoteInput("Ana", "Cristales", Decimal("20"))])
+
+    assert await store.delete_entry(ANA, "fee", 1) == "cuota de 130.00 € de Lucía en Martín Belda 32 (2027-01)"
+    assert await store.delete_entry(ANA, "note", 1) == "nota «Cristales» de Ana (2027-01)"
+    view = await store.month_view(ANA, JAN)
+    assert (view.fees, view.notes) == ([], [])
+
+
+async def test_month_view_has_names_ids_and_totals(store):
+    await store.save_month(
+        ANA,
+        JAN,
+        [
+            *[CleaningInput(date(2027, 1, d), "Martín Belda 32", "Lucía") for d in (14, 21, 28, 7)],
+            CleaningInput(date(2027, 1, 8), "Calle Sol 4", "Ana", hours=Decimal("3")),
+            CleaningInput(date(2027, 1, 15), "Calle Sol 4", "Ana", hours=Decimal("3")),
+            CleaningInput(date(2027, 1, 22), "Calle Sol 4", "Ana", hours=Decimal("2.5")),
+        ],
+        fees=[FeeInput("Martín Belda 32", "Lucía", Decimal("130"))],
+        notes=[NoteInput("Ana", "Cristales extra", Decimal("20"))],
+    )
+
+    view = await store.month_view(ANA, JAN)
+
+    assert view.month == JAN
+    assert [(c.day.day, c.building, c.employee) for c in view.cleanings[:2]] == [
+        (7, "Martín Belda 32", "Lucía"),
+        (8, "Calle Sol 4", "Ana"),
+    ]
+    assert view.cleanings[0].id == 4  # el id de la fila, para poder borrarla
+    assert (view.fees[0].employee, view.fees[0].building, view.fees[0].amount) == (
+        "Lucía", "Martín Belda 32", Decimal("130.00"),
+    )
+    assert (view.notes[0].employee, view.notes[0].text) == ("Ana", "Cristales extra")
+    assert [t.total for t in view.totals] == [Decimal("122.00"), Decimal("130.00")]

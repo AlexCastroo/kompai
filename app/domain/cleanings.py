@@ -1,0 +1,80 @@
+"""Cuadrantes de limpieza (Hito 13): empleadas, edificios, limpiezas, cuotas y notas.
+
+Entidades del dominio: no saben nada de bases de datos. Importes y horas en
+Decimal, nunca float (0.1 + 0.2 != 0.3 en float).
+
+Ver docs/superpowers/specs/2026-12-10-base-de-datos-cuadrantes-design.md
+"""
+
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+from typing import Literal
+
+# hourly = por horas · fixed = precio cerrado por limpieza · monthly = cuota mensual
+PayMode = Literal["hourly", "fixed", "monthly"]
+
+
+class InvalidCleaningData(ValueError):
+    """Datos que no se pueden guardar. El mensaje (en español) es para el modelo."""
+
+
+@dataclass
+class Employee:
+    id: int
+    name: str
+
+
+@dataclass
+class Building:
+    id: int
+    name: str  # normalmente la dirección
+    default_pay_mode: PayMode
+    schedule: str | None = None  # periodicidad, solo informativa
+    default_price: Decimal | None = None  # €/h, €/limpieza o €/mes según default_pay_mode
+
+
+@dataclass
+class Cleaning:
+    """UNA empleada en UNA limpieza."""
+
+    id: int
+    day: date
+    building_id: int
+    employee_id: int
+    pay_mode: PayMode
+    hours: Decimal | None = None
+    hourly_rate: Decimal | None = None
+    amount: Decimal | None = None
+    note: str | None = None
+
+
+@dataclass
+class MonthlyFee:
+    id: int
+    month: date  # siempre el día 1
+    building_id: int
+    employee_id: int
+    amount: Decimal
+
+
+@dataclass
+class EmployeeNote:
+    """Observación; con importe es un ajuste (+ o −) del total del mes."""
+
+    id: int
+    employee_id: int
+    month: date  # siempre el día 1
+    text: str
+    amount: Decimal | None = None
+
+
+@dataclass
+class EmployeeTotal:
+    employee_id: int
+    name: str
+    hourly: Decimal
+    fixed: Decimal
+    fees: Decimal
+    adjustments: Decimal
+    total: Decimal

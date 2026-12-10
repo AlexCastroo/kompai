@@ -275,3 +275,73 @@ async def test_unknown_names_listed_once_ignoring_case(store):
         await store.save_month(ANA, JAN, rows)
 
     assert str(error.value).count("arta»") == 1
+
+
+# --- Hito 14: cuota que se sustituye, borrar y vista del mes ---
+
+
+async def test_set_monthly_fee_creates_then_replaces(store, engine):
+    fee, previous = await store.set_monthly_fee(ANA, JAN, "Martín Belda 32", "Lucía", Decimal("130"))
+    assert (fee.amount, previous) == (Decimal("130.00"), None)
+
+    fee, previous = await store.set_monthly_fee(ANA, JAN, "martin belda 32", "lucia", Decimal("140"))
+    assert (fee.amount, previous) == (Decimal("140.00"), Decimal("130.00"))
+    assert await _count(engine, "monthly_fees") == 1
+
+
+async def test_set_monthly_fee_unknown_names(store):
+    with pytest.raises(InvalidCleaningData, match="No existen"):
+        await store.set_monthly_fee(ANA, JAN, "Martín Belda 32", "Marta", Decimal("130"))
+
+
+async def test_delete_entry_removes_cleaning(store):
+    await store.save_month(ANA, JAN, [CleaningInput(date(2027, 1, 7), "Martín Belda 32", "Lucía")])
+
+    assert await store.delete_entry(ANA, "cleaning", 1) is True
+    assert await store.cleanings(ANA, JAN) == []
+
+
+async def test_delete_entry_of_another_user_is_not_found(store):
+    await store.save_month(ANA, JAN, [CleaningInput(date(2027, 1, 7), "Martín Belda 32", "Lucía")])
+
+    assert await store.delete_entry(LUIS, "cleaning", 1) is False
+    assert len(await store.cleanings(ANA, JAN)) == 1
+
+
+async def test_delete_entry_fee_and_note(store):
+    await store.set_monthly_fee(ANA, JAN, "Martín Belda 32", "Lucía", Decimal("130"))
+    await store.save_month(ANA, JAN, [], notes=[NoteInput("Ana", "Cristales", Decimal("20"))])
+
+    assert await store.delete_entry(ANA, "fee", 1) is True
+    assert await store.delete_entry(ANA, "note", 1) is True
+    view = await store.month_view(ANA, JAN)
+    assert (view.fees, view.notes) == ([], [])
+
+
+async def test_month_view_has_names_ids_and_totals(store):
+    await store.save_month(
+        ANA,
+        JAN,
+        [
+            *[CleaningInput(date(2027, 1, d), "Martín Belda 32", "Lucía") for d in (14, 21, 28, 7)],
+            CleaningInput(date(2027, 1, 8), "Calle Sol 4", "Ana", hours=Decimal("3")),
+            CleaningInput(date(2027, 1, 15), "Calle Sol 4", "Ana", hours=Decimal("3")),
+            CleaningInput(date(2027, 1, 22), "Calle Sol 4", "Ana", hours=Decimal("2.5")),
+        ],
+        fees=[FeeInput("Martín Belda 32", "Lucía", Decimal("130"))],
+        notes=[NoteInput("Ana", "Cristales extra", Decimal("20"))],
+    )
+
+    view = await store.month_view(ANA, JAN)
+
+    assert view.month == JAN
+    assert [(c.day.day, c.building, c.employee) for c in view.cleanings[:2]] == [
+        (7, "Martín Belda 32", "Lucía"),
+        (8, "Calle Sol 4", "Ana"),
+    ]
+    assert view.cleanings[0].id == 4  # el id de la fila, para poder borrarla
+    assert (view.fees[0].employee, view.fees[0].building, view.fees[0].amount) == (
+        "Lucía", "Martín Belda 32", Decimal("130.00"),
+    )
+    assert (view.notes[0].employee, view.notes[0].text) == ("Ana", "Cristales extra")
+    assert [t.total for t in view.totals] == [Decimal("122.00"), Decimal("130.00")]

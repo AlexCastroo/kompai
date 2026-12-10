@@ -24,11 +24,17 @@ from app.domain.cleanings import (
     Building,
     Cleaning,
     CleaningInput,
+    CleaningView,
     Employee,
     EmployeeTotal,
+    EntryKind,
     FeeInput,
+    FeeView,
     InvalidCleaningData,
+    MonthlyFee,
+    MonthView,
     NoteInput,
+    NoteView,
     PayMode,
     SaveResult,
 )
@@ -214,6 +220,106 @@ class PostgresCleaningStore:
                 )
                 for employee_id, name, hourly, fixed, fees, adjustments in rows
             ]
+
+    async def set_monthly_fee(
+        self, user_id: str, month: date, building: str, employee: str, amount: Decimal
+    ) -> tuple[MonthlyFee, Decimal | None]:
+        """Pone la cuota de una empleada en un edificio ese mes (Hito 14).
+
+        Si ya había una, la SUSTITUYE y devuelve el importe anterior (para que
+        Kompai pueda decir "antes 130, ahora 140"); si no, devuelve None.
+        """
+        _check_first_day(month)
+        async with self._sessions() as session, session.begin():
+            employees = await _by_name(session, EmployeeRow, user_id)
+            buildings = await _by_name(session, BuildingRow, user_id)
+            _check_names_exist([], [FeeInput(building, employee, amount)], [], employees, buildings)
+            building_id = buildings[_key(building)].id
+            employee_id = employees[_key(employee)].id
+            row = await session.scalar(
+                select(MonthlyFeeRow).where(
+                    MonthlyFeeRow.month == month,
+                    MonthlyFeeRow.building_id == building_id,
+                    MonthlyFeeRow.employee_id == employee_id,
+                )
+            )
+            previous = None if row is None else row.amount
+            if row is None:
+                row = MonthlyFeeRow(
+                    user_id=user_id,
+                    month=month,
+                    building_id=building_id,
+                    employee_id=employee_id,
+                    amount=amount,
+                )
+                session.add(row)
+            else:
+                row.amount = amount
+            await _flush(session, "Cuota")
+            await session.refresh(row)  # el importe tal como lo guarda Postgres (2 decimales)
+            return (
+                MonthlyFee(row.id, row.month, row.building_id, row.employee_id, row.amount),
+                previous,
+            )
+
+    async def delete_entry(self, user_id: str, kind: EntryKind, entry_id: int) -> bool:
+        """Borra una limpieza, cuota o nota. False si no existe o es de otra usuaria."""
+        table = {"cleaning": CleaningRow, "fee": MonthlyFeeRow, "note": EmployeeNoteRow}[kind]
+        async with self._sessions() as session, session.begin():
+            # Filtramos por id Y user_id: nunca se borra nada de otra usuaria.
+            row = await session.scalar(
+                select(table).where(table.id == entry_id, table.user_id == user_id)
+            )
+            if row is None:
+                return False
+            await session.delete(row)
+            return True
+
+    async def month_view(self, user_id: str, month: date) -> MonthView:
+        """Todo lo de un mes, con nombres e ids (para consultar y para borrar)."""
+        _check_first_day(month)
+        cleanings_query = (
+            select(CleaningRow, BuildingRow.name, EmployeeRow.name)
+            .join(BuildingRow, BuildingRow.id == CleaningRow.building_id)
+            .join(EmployeeRow, EmployeeRow.id == CleaningRow.employee_id)
+            .where(
+                CleaningRow.user_id == user_id,
+                CleaningRow.day >= month,
+                CleaningRow.day < _next_month(month),
+            )
+            .order_by(CleaningRow.day, CleaningRow.id)
+        )
+        fees_query = (
+            select(MonthlyFeeRow, BuildingRow.name, EmployeeRow.name)
+            .join(BuildingRow, BuildingRow.id == MonthlyFeeRow.building_id)
+            .join(EmployeeRow, EmployeeRow.id == MonthlyFeeRow.employee_id)
+            .where(MonthlyFeeRow.user_id == user_id, MonthlyFeeRow.month == month)
+            .order_by(MonthlyFeeRow.id)
+        )
+        notes_query = (
+            select(EmployeeNoteRow, EmployeeRow.name)
+            .join(EmployeeRow, EmployeeRow.id == EmployeeNoteRow.employee_id)
+            .where(EmployeeNoteRow.user_id == user_id, EmployeeNoteRow.month == month)
+            .order_by(EmployeeNoteRow.id)
+        )
+        async with self._sessions() as session:
+            cleanings = [
+                CleaningView(
+                    c.id, c.day, building, employee, c.pay_mode,
+                    c.hours, c.hourly_rate, c.amount, c.note,
+                )
+                for c, building, employee in await session.execute(cleanings_query)
+            ]
+            fees = [
+                FeeView(f.id, building, employee, f.amount)
+                for f, building, employee in await session.execute(fees_query)
+            ]
+            notes = [
+                NoteView(n.id, employee, n.text, n.amount)
+                for n, employee in await session.execute(notes_query)
+            ]
+        totals = await self.monthly_totals(user_id, month)
+        return MonthView(month, cleanings, fees, notes, totals)
 
     async def cleanings(self, user_id: str, month: date) -> list[Cleaning]:
         """Las limpiezas de un mes, por fecha (y por orden de alta el mismo día)."""

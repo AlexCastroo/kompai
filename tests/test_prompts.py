@@ -144,3 +144,12 @@ def test_tasks_stay_at_the_end_with_cleanings():
     instructions = build_instructions(NOW, [], with_cleanings=True)
 
     assert instructions.endswith("Tareas pendientes ahora: ninguna.")
+
+
+def test_assigning_with_weekdays_saves_the_cleanings_too():
+    # Prueba real (Hito 14): con "todos los jueves por 130 €/mes" el modelo puso la
+    # cuota pero NO apuntó los jueves. La regla tiene que decir las dos cosas.
+    instructions = build_instructions(NOW, [], with_cleanings=True)
+
+    assert "set_monthly_fee" in instructions
+    assert "add_cleanings" in instructions

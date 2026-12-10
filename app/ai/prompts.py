@@ -46,6 +46,10 @@ limpiezas, cuotas mensuales y notas o ajustes) con sus herramientas:
 resumen breve de lo guardado. Si no dice el mes, usa el actual y nómbralo.
 - Excepción: antes de add_employee o add_building pregunta si es nueva, salvo que \
 lo haya dicho claramente ("ha entrado Marta").
+- Asignar un edificio a una empleada con sus días ("María, Calle Juanito, todos \
+los jueves, 130 €/mes") son DOS cosas: la cuota con set_monthly_fee (si es mensual) \
+Y las limpiezas de esos días del mes con add_cleanings. Sin las limpiezas, el \
+cuadrante queda vacío.
 - Para días de la semana ("todos los jueves") copia los días del calendario de \
 abajo; no los calcules.
 - Nunca sumes importes: los totales te los da get_month.

@@ -13,7 +13,10 @@ from datetime import date, time
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from app.ai.cleaning_tools import CLEANING_REGISTRY
+from app.domain.cleanings import InvalidCleaningData
 from app.domain.tasks import Task, TaskStore
+from app.infrastructure.cleaning_store import PostgresCleaningStore
 
 logger = logging.getLogger(__name__)
 
@@ -226,17 +229,29 @@ _REGISTRY = {
 }
 
 
-async def execute_tool(name: str, arguments: str, user_id: str, store: TaskStore) -> dict:
+async def execute_tool(
+    name: str,
+    arguments: str,
+    user_id: str,
+    store: TaskStore,
+    cleanings: PostgresCleaningStore | None = None,
+) -> dict:
     """Valida y ejecuta una herramienta pedida por el modelo.
 
+    Las de cuadrantes (Hito 14) solo existen si se pasa su almacén (cleanings).
     Nunca lanza excepciones: cualquier problema se devuelve como
     {"ok": False, "error": ...} para que el modelo pueda corregirse
     o explicárselo a la usuaria.
     """
-    if name not in _REGISTRY:
+    if name in _REGISTRY:
+        args_model, handler = _REGISTRY[name]
+        target = store
+    elif name in CLEANING_REGISTRY and cleanings is not None:
+        args_model, handler = CLEANING_REGISTRY[name]
+        target = cleanings
+    else:
         return {"ok": False, "error": f"Herramienta desconocida: {name}"}
 
-    args_model, handler = _REGISTRY[name]
     try:
         args = args_model.model_validate(json.loads(arguments))
     except json.JSONDecodeError:
@@ -249,7 +264,11 @@ async def execute_tool(name: str, arguments: str, user_id: str, store: TaskStore
         return {"ok": False, "error": f"Argumentos inválidos: {problems}"}
 
     try:
-        return await handler(args, user_id, store)
+        return await handler(args, user_id, target)
+    except InvalidCleaningData as exc:
+        # Error de los datos (nombre que no existe, fila repetida…): el mensaje,
+        # en español, es para el modelo. No se registra: lleva nombres.
+        return {"ok": False, "error": str(exc)}
     except Exception:
         logger.exception("Error interno ejecutando la herramienta %s", name)
         return {"ok": False, "error": "Error interno al ejecutar la herramienta"}

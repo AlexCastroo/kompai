@@ -146,6 +146,16 @@ Lo calcula el código (SQL, con tests), nunca el modelo.
 | Lucía | 0 | 0 | 130 | 0 | **130 €** |
 | Ana | 102 (8,5 h × 12) | 0 | 0 | +20 | **122 €** |
 
+## Cómo lo usa el modelo (añadido 2026-12-10)
+
+Prioridad: **simplicidad**. Da igual cómo llegue la información (foto, audio o texto): el modelo la convierte en una lista y la guarda por **un solo camino**.
+
+1. **Nombres, no ids.** El modelo escribe "Lucía" y "Martín Belda 32". Si un nombre no existe, el guardado falla diciendo cuál, Kompai pregunta a la madre ("¿Ana es una empleada nueva?") y la crea antes de reintentar.
+2. **El edificio rellena lo que falte.** Si la fila no dice forma de pago ni precio, se usan `forma_pago_defecto` y `precio_defecto` del edificio.
+3. **Guardado en bloque.** Un cuadrante entero (limpiezas, cuotas y notas de un mes) se guarda en **una llamada** y en una transacción: si una fila falla, no se guarda ninguna y el error (en español, con el número de fila) vuelve al modelo para corregirla.
+
+Se descartó guardar en archivos JSON en vez de Postgres: funcionaría con este volumen, pero sería un segundo sistema de almacenamiento junto al que ya está desplegado y con copias de seguridad.
+
 ## Sobre la futura base de datos vectorial
 
 Los embeddings **no** sirven para preguntas numéricas ("¿cuánto cobró Lucía en marzo?"): encuentran textos parecidos, no hacen cuentas. Para eso el modelo llamará a **herramientas que ejecutan consultas SQL** sobre estas tablas. Los vectores tendrán sentido más adelante para **texto libre**: observaciones de Notas y documentos de Drive.

@@ -31,9 +31,25 @@ UPDATE tasks SET done = true WHERE id = 1 AND user_id = '34600...';         -- c
 
 ## Dónde está en Kompai
 
-- Las tablas: `tasks` (`0001_create_tasks.py`, `TaskRow`) y `messages` (`0002_create_messages.py`, `MessageRow`), en `migrations/versions/` y `app/infrastructure/db.py`.
+- Las tablas: `tasks` (`0001_create_tasks.py`, `TaskRow`), `messages` (`0002_create_messages.py`, `MessageRow`) y las 5 de los cuadrantes (`0003_create_cleaning_tables.py`), en `migrations/versions/` y `app/infrastructure/db.py`.
 - `CHECK`: una regla que la propia base hace cumplir. `messages.role` solo admite `user` o `assistant`.
 - Verla con tus ojos: `docker compose exec db psql -U kompai -c "SELECT * FROM tasks;"`.
+
+## Lo que añadió el Hito 13 (cuadrantes)
+
+- **Clave ajena** (`ForeignKey`): una columna que apunta al `id` de otra tabla (`cleanings.employee_id` → `employees.id`). Postgres impide apuntar a algo que no existe y, por defecto, **borrar** una empleada que tenga limpiezas (test `test_cannot_delete_employee_with_cleanings`).
+- **`CHECK` con varias columnas:** `ck_cleanings_pay_fields` obliga a que cada forma de pago lleve solo sus columnas de dinero. Es la red que protege los datos aunque el modelo se equivoque.
+- **`UNIQUE`:** `uq_cleanings_day_building_employee` impide registrar dos veces la misma limpieza (por ejemplo, la misma foto procesada dos veces).
+- **`Numeric` y no `float`:** en `float`, `0.1 + 0.2 = 0.30000000000000004`. Para dinero, `Numeric(10, 2)` en la base y `Decimal` en Python: exactos.
+- **Guardado en bloque, todo o nada:** `save_month` guarda un mes entero en una transacción. Si la fila 3 falla, se deshacen también la 1 y la 2 (test `test_one_bad_row_saves_nothing`).
+- **`LEFT JOIN` + `COALESCE`:** `monthly_totals` une las empleadas con sus sumas. Un `JOIN` normal haría desaparecer a quien no tiene nada ese mes; `LEFT JOIN` la mantiene con `NULL`, y `COALESCE(x, 0)` lo convierte en 0.
+
+```sql
+SELECT e.name, COALESCE(c.fixed, 0)
+FROM employees e
+LEFT JOIN (SELECT employee_id, SUM(amount) AS fixed FROM cleanings GROUP BY employee_id) c
+  ON c.employee_id = e.id;
+```
 
 ## Errores típicos
 

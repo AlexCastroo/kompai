@@ -1,0 +1,404 @@
+"""Almacén de los cuadrantes de limpieza (Hito 13), en PostgreSQL.
+
+Pensado para que al modelo le resulte fácil:
+- trabaja con NOMBRES ("Lucía", "Martín Belda 32"), no con ids;
+- lo que una limpieza no diga (forma de pago, precio) sale del edificio;
+- un mes entero se guarda con UNA llamada y en UNA transacción: si una fila
+  falla, no se guarda ninguna y el error dice qué fila es.
+
+Los errores son InvalidCleaningData con un mensaje en español para el modelo.
+Nunca se registran en el log (llevan nombres e importes).
+
+Ver docs/superpowers/specs/2026-12-10-base-de-datos-cuadrantes-design.md
+"""
+
+from datetime import date
+from decimal import Decimal
+
+from sqlalchemy import and_, case, exists, func, select
+from sqlalchemy.exc import DataError, IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.domain.cleanings import (
+    Building,
+    Cleaning,
+    CleaningInput,
+    Employee,
+    EmployeeTotal,
+    FeeInput,
+    InvalidCleaningData,
+    NoteInput,
+    PayMode,
+    SaveResult,
+)
+from app.infrastructure.db import (
+    BuildingRow,
+    CleaningRow,
+    EmployeeNoteRow,
+    EmployeeRow,
+    MonthlyFeeRow,
+)
+
+# Restricción de Postgres que ha fallado → explicación para el modelo.
+_CONSTRAINT_MESSAGES = {
+    "uq_cleanings_day_building_employee": "ya hay una limpieza de esa empleada en ese edificio ese día",
+    "ck_cleanings_pay_fields": (
+        "los datos no encajan con la forma de pago (por horas: horas y precio por hora; "
+        "precio cerrado: importe; mensual: sin importes, el dinero va en la cuota)"
+    ),
+    "ck_cleanings_pay_mode": "forma de pago desconocida (hourly, fixed o monthly)",
+    "ck_cleanings_positive": "las horas deben ser mayores que 0 y los importes no pueden ser negativos",
+    "uq_monthly_fees_month_building_employee": "ya hay una cuota de esa empleada en ese edificio este mes",
+    "ck_monthly_fees_amount": "la cuota no puede ser negativa",
+}
+
+
+class PostgresCleaningStore:
+    def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
+        self._sessions = sessions
+
+    async def add_employee(self, user_id: str, name: str) -> Employee:
+        name = name.strip()
+        async with self._sessions() as session, session.begin():
+            if _key(name) in await _by_name(session, EmployeeRow, user_id):
+                raise InvalidCleaningData(f"Ya existe la empleada «{name}».")
+            row = EmployeeRow(user_id=user_id, name=name)
+            session.add(row)
+            await session.flush()  # para que Postgres asigne el id
+            return Employee(id=row.id, name=row.name)
+
+    async def add_building(
+        self,
+        user_id: str,
+        name: str,
+        default_pay_mode: PayMode,
+        schedule: str | None = None,
+        default_price: Decimal | None = None,
+    ) -> Building:
+        name = name.strip()
+        async with self._sessions() as session, session.begin():
+            if _key(name) in await _by_name(session, BuildingRow, user_id):
+                raise InvalidCleaningData(f"Ya existe el edificio «{name}».")
+            row = BuildingRow(
+                user_id=user_id,
+                name=name,
+                schedule=schedule,
+                default_pay_mode=default_pay_mode,
+                default_price=default_price,
+            )
+            session.add(row)
+            await _flush(session, "Edificio")
+            await session.refresh(row)  # default_price tal como lo guarda Postgres (2 decimales)
+            return _to_building(row)
+
+    async def save_month(
+        self,
+        user_id: str,
+        month: date,
+        cleanings: list[CleaningInput],
+        fees: list[FeeInput] | None = None,
+        notes: list[NoteInput] | None = None,
+    ) -> SaveResult:
+        """Guarda limpiezas, cuotas y notas de un mes: todo o nada."""
+        fees = fees or []
+        notes = notes or []
+        _check_first_day(month)
+
+        # session.begin(): si algo lanza una excepción, se deshace TODO lo del bloque.
+        async with self._sessions() as session, session.begin():
+            employees = await _by_name(session, EmployeeRow, user_id)
+            buildings = await _by_name(session, BuildingRow, user_id)
+            _check_names_exist(cleanings, fees, notes, employees, buildings)
+
+            for number, item in enumerate(cleanings, start=1):
+                building = buildings[_key(item.building)]
+                session.add(
+                    _cleaning_row(user_id, month, item, building, employees[_key(item.employee)], number)
+                )
+                await _flush(session, f"Fila {number}")
+
+            for number, fee in enumerate(fees, start=1):
+                session.add(
+                    MonthlyFeeRow(
+                        user_id=user_id,
+                        month=month,
+                        building_id=buildings[_key(fee.building)].id,
+                        employee_id=employees[_key(fee.employee)].id,
+                        amount=fee.amount,
+                    )
+                )
+                await _flush(session, f"Cuota {number}")
+
+            for number, note in enumerate(notes, start=1):
+                session.add(
+                    EmployeeNoteRow(
+                        user_id=user_id,
+                        employee_id=employees[_key(note.employee)].id,
+                        month=month,
+                        text=note.text,
+                        amount=note.amount,
+                    )
+                )
+                await _flush(session, f"Nota {number}")
+
+            warnings = await _missing_fee_warnings(session, user_id, month)
+
+        return SaveResult(len(cleanings), len(fees), len(notes), warnings)
+
+    async def monthly_totals(self, user_id: str, month: date) -> list[EmployeeTotal]:
+        """Lo que cobra cada empleada en un mes (todas, también las que tienen 0).
+
+        Una consulta: tres subconsultas (limpiezas, cuotas, notas) sumadas por
+        empleada y unidas a employees con LEFT JOIN, para que una empleada sin
+        datos ese mes salga igualmente (COALESCE convierte su NULL en 0).
+        """
+        _check_first_day(month)
+        cleaning_sums = (
+            select(
+                CleaningRow.employee_id,
+                # Cada limpieza por horas se redondea a céntimos ANTES de sumar.
+                func.sum(
+                    case(
+                        (CleaningRow.pay_mode == "hourly",
+                         func.round(CleaningRow.hours * CleaningRow.hourly_rate, 2)),
+                        else_=0,
+                    )
+                ).label("hourly"),
+                func.sum(
+                    case((CleaningRow.pay_mode == "fixed", CleaningRow.amount), else_=0)
+                ).label("fixed"),
+            )
+            .where(
+                CleaningRow.user_id == user_id,
+                CleaningRow.day >= month,
+                CleaningRow.day < _next_month(month),
+            )
+            .group_by(CleaningRow.employee_id)
+            .subquery()
+        )
+        fee_sums = _sum_by_employee(MonthlyFeeRow, user_id, month)
+        note_sums = _sum_by_employee(EmployeeNoteRow, user_id, month)  # NULL no suma
+
+        query = (
+            select(
+                EmployeeRow.id,
+                EmployeeRow.name,
+                func.coalesce(cleaning_sums.c.hourly, 0),
+                func.coalesce(cleaning_sums.c.fixed, 0),
+                func.coalesce(fee_sums.c.amount, 0),
+                func.coalesce(note_sums.c.amount, 0),
+            )
+            .outerjoin(cleaning_sums, cleaning_sums.c.employee_id == EmployeeRow.id)
+            .outerjoin(fee_sums, fee_sums.c.employee_id == EmployeeRow.id)
+            .outerjoin(note_sums, note_sums.c.employee_id == EmployeeRow.id)
+            .where(EmployeeRow.user_id == user_id)
+            .order_by(EmployeeRow.name)
+        )
+        async with self._sessions() as session:
+            rows = await session.execute(query)
+            return [
+                EmployeeTotal(
+                    employee_id=employee_id,
+                    name=name,
+                    hourly=Decimal(hourly),
+                    fixed=Decimal(fixed),
+                    fees=Decimal(fees),
+                    adjustments=Decimal(adjustments),
+                    total=Decimal(hourly) + Decimal(fixed) + Decimal(fees) + Decimal(adjustments),
+                )
+                for employee_id, name, hourly, fixed, fees, adjustments in rows
+            ]
+
+    async def cleanings(self, user_id: str, month: date) -> list[Cleaning]:
+        """Las limpiezas de un mes, por fecha (y por orden de alta el mismo día)."""
+        _check_first_day(month)
+        query = (
+            select(CleaningRow)
+            .where(
+                CleaningRow.user_id == user_id,
+                CleaningRow.day >= month,
+                CleaningRow.day < _next_month(month),
+            )
+            .order_by(CleaningRow.day, CleaningRow.id)
+        )
+        async with self._sessions() as session:
+            return [_to_cleaning(row) for row in await session.scalars(query)]
+
+
+def _sum_by_employee(table, user_id: str, month: date):
+    """Subconsulta: suma de 'amount' por empleada en un mes (cuotas o notas)."""
+    return (
+        select(table.employee_id, func.sum(table.amount).label("amount"))
+        .where(table.user_id == user_id, table.month == month)
+        .group_by(table.employee_id)
+        .subquery()
+    )
+
+
+# --- Nombres ---
+
+
+def _key(name: str) -> str:
+    """Clave para comparar nombres: sin mayúsculas ni espacios al principio/final.
+
+    Se compara SIEMPRE en Python (alta y guardado), nunca con lower() de Postgres:
+    los dos pasan algunas letras a minúsculas de forma distinta ("İ").
+    """
+    return name.strip().lower()
+
+
+async def _by_name(session: AsyncSession, table, user_id: str) -> dict:
+    rows = await session.scalars(select(table).where(table.user_id == user_id))
+    return {_key(row.name): row for row in rows}
+
+
+def _check_names_exist(cleanings, fees, notes, employees: dict, buildings: dict) -> None:
+    missing: list[str] = []  # en orden de aparición y sin repetir
+    for kind, name, known in [
+        *[("empleada", c.employee, employees) for c in cleanings],
+        *[("edificio", c.building, buildings) for c in cleanings],
+        *[("empleada", f.employee, employees) for f in fees],
+        *[("edificio", f.building, buildings) for f in fees],
+        *[("empleada", n.employee, employees) for n in notes],
+    ]:
+        label = f"{kind} «{name.strip()}»"
+        if _key(name) not in known and label not in missing:
+            missing.append(label)
+    if missing:
+        raise InvalidCleaningData(
+            f"No existen: {', '.join(missing)}. Pregunta si hay que darlos de alta."
+        )
+
+
+# --- Limpiezas ---
+
+
+def _cleaning_row(
+    user_id: str,
+    month: date,
+    item: CleaningInput,
+    building: BuildingRow,
+    employee: EmployeeRow,
+    number: int,
+) -> CleaningRow:
+    """Fila nueva, con lo que falte tomado del edificio."""
+    prefix = f"Fila {number}"
+    if item.day.replace(day=1) != month:
+        raise InvalidCleaningData(
+            f"{prefix}: la fecha {item.day:%d/%m/%Y} no es del mes {month:%m/%Y}."
+        )
+
+    pay_mode = item.pay_mode or building.default_pay_mode
+    hourly_rate, amount = item.hourly_rate, item.amount
+    # "is None" y no "or": un precio 0 es un valor válido.
+    if pay_mode == "hourly" and hourly_rate is None:
+        hourly_rate = _default_price(building, prefix)
+    if pay_mode == "fixed" and amount is None:
+        amount = _default_price(building, prefix)
+
+    return CleaningRow(
+        user_id=user_id,
+        day=item.day,
+        building_id=building.id,
+        employee_id=employee.id,
+        pay_mode=pay_mode,
+        hours=item.hours,
+        hourly_rate=hourly_rate,
+        amount=amount,
+        note=item.note,
+    )
+
+
+def _default_price(building: BuildingRow, prefix: str) -> Decimal:
+    if building.default_price is None:
+        raise InvalidCleaningData(
+            f"{prefix}: el edificio «{building.name}» no tiene precio por defecto; indica el precio."
+        )
+    return building.default_price
+
+
+async def _flush(session: AsyncSession, prefix: str) -> None:
+    """Envía a Postgres lo pendiente y traduce el error a algo que entienda el modelo."""
+    try:
+        await session.flush()
+    # Solo errores de los DATOS. Si se cae la conexión (OperationalError), el error
+    # sigue su camino: no hay que pedir a la madre que corrija una fila buena.
+    except (IntegrityError, DataError) as exc:
+        detail = next(
+            (text for name, text in _CONSTRAINT_MESSAGES.items() if name in str(exc.orig)),
+            "no se puede guardar (algún valor no es válido)",
+        )
+        # from None: el error original lleva detalles internos que el modelo no necesita.
+        raise InvalidCleaningData(f"{prefix}: {detail}.") from None
+
+
+async def _missing_fee_warnings(session: AsyncSession, user_id: str, month: date) -> list[str]:
+    """Empleadas con limpiezas mensuales en un edificio y sin cuota ese mes."""
+    no_fee = ~exists().where(
+        MonthlyFeeRow.month == month,
+        MonthlyFeeRow.building_id == CleaningRow.building_id,
+        MonthlyFeeRow.employee_id == CleaningRow.employee_id,
+    )
+    query = (
+        select(EmployeeRow.name, BuildingRow.name)
+        .select_from(CleaningRow)
+        .join(EmployeeRow, EmployeeRow.id == CleaningRow.employee_id)
+        .join(BuildingRow, BuildingRow.id == CleaningRow.building_id)
+        .where(
+            and_(
+                CleaningRow.user_id == user_id,
+                CleaningRow.pay_mode == "monthly",
+                CleaningRow.day >= month,
+                CleaningRow.day < _next_month(month),
+                no_fee,
+            )
+        )
+        .distinct()
+        .order_by(EmployeeRow.name, BuildingRow.name)
+    )
+    rows = await session.execute(query)
+    return [
+        f"{employee} tiene limpiezas mensuales en «{building}» sin cuota."
+        for employee, building in rows
+    ]
+
+
+# --- Meses ---
+
+
+def _check_first_day(month: date) -> None:
+    if month.day != 1:
+        raise InvalidCleaningData("El mes se indica con su día 1 (por ejemplo 2027-01-01).")
+
+
+def _next_month(month: date) -> date:
+    if month.month == 12:
+        return date(month.year + 1, 1, 1)
+    return date(month.year, month.month + 1, 1)
+
+
+# --- Fila → entidad del dominio ---
+
+
+def _to_building(row: BuildingRow) -> Building:
+    return Building(
+        id=row.id,
+        name=row.name,
+        default_pay_mode=row.default_pay_mode,
+        schedule=row.schedule,
+        default_price=row.default_price,
+    )
+
+
+def _to_cleaning(row: CleaningRow) -> Cleaning:
+    return Cleaning(
+        id=row.id,
+        day=row.day,
+        building_id=row.building_id,
+        employee_id=row.employee_id,
+        pay_mode=row.pay_mode,
+        hours=row.hours,
+        hourly_rate=row.hourly_rate,
+        amount=row.amount,
+        note=row.note,
+    )

@@ -1,0 +1,231 @@
+"""Cuadrantes (Hito 13): alta de nombres y guardado de un mes en bloque."""
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+from sqlalchemy import text
+
+from app.domain.cleanings import CleaningInput, FeeInput, InvalidCleaningData, NoteInput
+from app.infrastructure.cleaning_store import PostgresCleaningStore
+from app.infrastructure.db import make_engine, make_session_factory
+
+pytestmark = pytest.mark.anyio
+
+ANA = "34600000001"
+LUIS = "34600000002"
+JAN = date(2027, 1, 1)
+TABLES = "employees, buildings, cleanings, monthly_fees, employee_notes"
+
+
+@pytest.fixture
+async def engine(pg_url):
+    engine = make_engine(pg_url)
+    async with engine.begin() as conn:
+        await conn.execute(text(f"TRUNCATE {TABLES} RESTART IDENTITY CASCADE"))
+    yield engine
+    await engine.dispose()
+
+
+@pytest.fixture
+async def store(engine):
+    store = PostgresCleaningStore(make_session_factory(engine))
+    # Datos base de la usuaria ANA.
+    await store.add_employee(ANA, "Lucía")
+    await store.add_employee(ANA, "Ana")
+    await store.add_building(ANA, "Martín Belda 32", "monthly", "4 veces/mes", Decimal("130"))
+    await store.add_building(ANA, "Calle Sol 4", "hourly", "3 veces/mes", Decimal("12"))
+    return store
+
+
+async def _count(engine, table: str) -> int:
+    async with engine.connect() as conn:
+        return await conn.scalar(text(f"SELECT count(*) FROM {table}"))
+
+
+async def test_add_employee_and_building(engine):
+    store = PostgresCleaningStore(make_session_factory(engine))
+
+    employee = await store.add_employee(ANA, "  Lucía ")
+    building = await store.add_building(ANA, "Martín Belda 32", "monthly", None, Decimal("130"))
+
+    assert (employee.id, employee.name) == (1, "Lucía")  # sin espacios sobrantes
+    assert building.id == 1
+    assert building.default_price == Decimal("130.00")
+
+
+async def test_add_employee_rejects_same_name_other_case(store):
+    with pytest.raises(InvalidCleaningData, match="Ya existe la empleada «lucía»"):
+        await store.add_employee(ANA, "lucía")
+
+
+async def test_save_month_uses_building_defaults(store):
+    result = await store.save_month(
+        ANA,
+        JAN,
+        [
+            CleaningInput(date(2027, 1, 7), "Calle Sol 4", "Ana", hours=Decimal("3")),
+            CleaningInput(date(2027, 1, 7), "Martín Belda 32", "Lucía"),
+        ],
+        fees=[FeeInput("Martín Belda 32", "Lucía", Decimal("130"))],
+    )
+
+    hourly, monthly = await store.cleanings(ANA, JAN)
+    assert result.cleanings == 2
+    assert (hourly.pay_mode, hourly.hours, hourly.hourly_rate) == (
+        "hourly", Decimal("3.00"), Decimal("12.00"),
+    )
+    assert (monthly.pay_mode, monthly.amount) == ("monthly", None)
+
+
+async def test_row_overrides_building_defaults(store):
+    await store.save_month(
+        ANA,
+        JAN,
+        [CleaningInput(date(2027, 1, 7), "Calle Sol 4", "Ana", pay_mode="fixed", amount=Decimal("40"))],
+    )
+
+    [cleaning] = await store.cleanings(ANA, JAN)
+    assert (cleaning.pay_mode, cleaning.amount, cleaning.hourly_rate) == (
+        "fixed", Decimal("40.00"), None,
+    )
+
+
+async def test_names_ignore_case_and_spaces(store):
+    result = await store.save_month(
+        ANA,
+        JAN,
+        [CleaningInput(date(2027, 1, 7), "MARTÍN BELDA 32", "lucía ")],
+        fees=[FeeInput(" martín belda 32", "LUCÍA", Decimal("130"))],
+    )
+
+    assert (result.cleanings, result.fees) == (1, 1)
+
+
+async def test_unknown_names_are_listed(store, engine):
+    rows = [
+        CleaningInput(date(2027, 1, 7), "Calle Luna 3", "Marta"),
+        CleaningInput(date(2027, 1, 8), "Calle Luna 3", "Marta"),  # repetidos: se nombran una vez
+    ]
+
+    with pytest.raises(InvalidCleaningData) as error:
+        await store.save_month(ANA, JAN, rows)
+
+    message = str(error.value)
+    assert message.count("«Marta»") == 1
+    assert message.count("«Calle Luna 3»") == 1
+    assert await _count(engine, "cleanings") == 0
+
+
+async def test_cannot_use_another_users_building(store):
+    await store.add_building(LUIS, "Calle Mar 1", "fixed", None, Decimal("30"))
+
+    with pytest.raises(InvalidCleaningData, match="No existen"):
+        await store.save_month(ANA, JAN, [CleaningInput(date(2027, 1, 7), "Calle Mar 1", "Ana")])
+
+
+async def test_day_outside_month_is_rejected(store):
+    with pytest.raises(InvalidCleaningData, match="^Fila 1:"):
+        await store.save_month(ANA, JAN, [CleaningInput(date(2027, 2, 7), "Calle Sol 4", "Ana", hours=Decimal("3"))])
+
+
+async def test_month_not_first_day_raises(store):
+    with pytest.raises(InvalidCleaningData):
+        await store.save_month(ANA, date(2027, 1, 15), [])
+
+
+async def test_missing_default_price_is_a_row_error(store):
+    await store.add_building(ANA, "Calle Luz 9", "fixed")  # sin precio por defecto
+
+    with pytest.raises(InvalidCleaningData, match="^Fila 1:"):
+        await store.save_month(ANA, JAN, [CleaningInput(date(2027, 1, 7), "Calle Luz 9", "Ana")])
+
+
+async def test_one_bad_row_saves_nothing(store, engine):
+    good = CleaningInput(date(2027, 1, 8), "Calle Sol 4", "Ana", hours=Decimal("3"))
+    rows = [
+        CleaningInput(date(2027, 1, 7), "Calle Sol 4", "Ana", hours=Decimal("3")),
+        good,
+        good,  # duplicada
+    ]
+
+    with pytest.raises(InvalidCleaningData, match="^Fila 3:"):
+        await store.save_month(ANA, JAN, rows)
+
+    assert await _count(engine, "cleanings") == 0
+
+
+async def test_two_employees_same_cleaning(store):
+    result = await store.save_month(
+        ANA,
+        JAN,
+        [
+            CleaningInput(date(2027, 1, 7), "Calle Sol 4", "Lucía", hours=Decimal("2")),
+            CleaningInput(date(2027, 1, 7), "Calle Sol 4", "Ana", hours=Decimal("2")),
+        ],
+    )
+
+    assert result.cleanings == 2
+
+
+async def test_missing_fee_is_a_warning(store):
+    row = CleaningInput(date(2027, 1, 7), "Martín Belda 32", "Lucía")
+
+    without_fee = await store.save_month(ANA, JAN, [row])
+    assert without_fee.warnings == ["Lucía tiene limpiezas mensuales en «Martín Belda 32» sin cuota."]
+
+    # Al añadir la cuota (en otro guardado del mismo mes), el aviso desaparece.
+    with_fee = await store.save_month(
+        ANA, JAN, [], fees=[FeeInput("Martín Belda 32", "Lucía", Decimal("130"))]
+    )
+    assert with_fee.warnings == []
+
+
+async def test_notes_are_saved(store):
+    result = await store.save_month(
+        ANA,
+        JAN,
+        [],
+        notes=[
+            NoteInput("Ana", "Cristales extra", Decimal("20")),
+            NoteInput("Lucía", "Faltó el 14, sin descuento"),
+        ],
+    )
+
+    assert result.notes == 2
+
+
+async def test_errors_do_not_log_personal_data(store, caplog):
+    row = CleaningInput(date(2027, 1, 7), "Calle Sol 4", "Ana", hours=Decimal("3"))
+
+    with pytest.raises(InvalidCleaningData):
+        await store.save_month(ANA, JAN, [row, row])
+
+    assert "Calle Sol" not in caplog.text
+    assert ANA not in caplog.text
+
+
+async def test_duplicate_check_uses_same_rule_as_save_month(store):
+    # Postgres y Python pasan "İ" a minúsculas de forma distinta. El alta debe usar
+    # la MISMA regla que save_month: si no, habría dos empleadas con la misma clave
+    # y las limpiezas podrían ir a la equivocada.
+    await store.add_employee(ANA, "İnés")  # "İnés"
+
+    with pytest.raises(InvalidCleaningData, match="Ya existe"):
+        await store.add_employee(ANA, "İnés".lower())  # "i̇nés" (i + punto)
+
+
+async def test_connection_errors_are_not_reported_as_bad_rows(store, monkeypatch):
+    # Si se cae Postgres, el modelo NO debe pedir a la madre que corrija una fila buena.
+    from sqlalchemy.exc import OperationalError
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    async def broken_flush(self, *args, **kwargs):
+        raise OperationalError("INSERT ...", {}, Exception("conexión perdida"))
+
+    monkeypatch.setattr(AsyncSession, "flush", broken_flush)
+
+    with pytest.raises(OperationalError):
+        await store.save_month(
+            ANA, JAN, [CleaningInput(date(2027, 1, 7), "Calle Sol 4", "Ana", hours=Decimal("3"))]
+        )

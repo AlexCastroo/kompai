@@ -6,12 +6,15 @@ import httpx
 from fastapi import FastAPI
 from openai import AsyncOpenAI
 
+from app.ai.drive_tools import DriveAccess
 from app.api import health, whatsapp_webhook
 from app.application.user_locks import UserLocks
-from app.config import get_settings
+from app.config import Settings, get_settings
 from app.infrastructure.cleaning_store import PostgresCleaningStore
 from app.infrastructure.conversation_store import PostgresConversationStore
 from app.infrastructure.db import check_database, make_engine, make_session_factory
+from app.infrastructure.drive_mcp import McpDrive
+from app.infrastructure.google_tokens import GoogleTokens
 from app.infrastructure.task_store import PostgresTaskStore
 
 settings = get_settings()
@@ -23,6 +26,19 @@ logging.basicConfig(
 # WARNING para no llenar el log (y no exponer identificadores en las URLs).
 for noisy_logger in ("httpx", "httpx2"):  # el SDK de openai usa "httpx2"
     logging.getLogger(noisy_logger).setLevel(logging.WARNING)
+
+
+def make_drive_access(settings: Settings, http: httpx.AsyncClient) -> DriveAccess | None:
+    """Drive por MCP (Hito 15), solo si están las cuatro variables de Google."""
+    if not settings.drive_enabled:
+        return None
+    tokens = GoogleTokens(
+        http,
+        settings.google_client_id,
+        settings.google_client_secret.get_secret_value(),
+        settings.google_refresh_token.get_secret_value(),
+    )
+    return DriveAccess(McpDrive.for_google(tokens), settings.drive_root_folder_id)
 
 
 @asynccontextmanager
@@ -47,6 +63,8 @@ async def lifespan(app: FastAPI):
         app.state.task_store = PostgresTaskStore(sessions)
         # Cuadrantes de limpieza (Hitos 13-14): el agente ofrece sus herramientas.
         app.state.cleaning_store = PostgresCleaningStore(sessions)
+        # Google Drive por MCP (Hito 15): None si no está configurado.
+        app.state.drive = make_drive_access(settings, http)
         # Historial en PostgreSQL (Hito 7): se guarda todo; al modelo solo le llegan
         # los recientes (tope de mensajes y reinicio por inactividad).
         app.state.conversations = PostgresConversationStore(

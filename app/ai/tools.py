@@ -14,7 +14,9 @@ from datetime import date, time
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.ai.cleaning_tools import CLEANING_REGISTRY
+from app.ai.drive_tools import DRIVE_REGISTRY, DriveAccess
 from app.domain.cleanings import InvalidCleaningData
+from app.domain.drive import DriveApprovalRequired, DriveAuthError, DriveError
 from app.domain.tasks import Task, TaskStore
 from app.infrastructure.cleaning_store import PostgresCleaningStore
 
@@ -235,6 +237,7 @@ async def execute_tool(
     user_id: str,
     store: TaskStore,
     cleanings: PostgresCleaningStore | None = None,
+    drive: DriveAccess | None = None,
 ) -> dict:
     """Valida y ejecuta una herramienta pedida por el modelo.
 
@@ -249,6 +252,9 @@ async def execute_tool(
     elif name in CLEANING_REGISTRY and cleanings is not None:
         args_model, handler = CLEANING_REGISTRY[name]
         target = cleanings
+    elif name in DRIVE_REGISTRY and drive is not None:
+        args_model, handler = DRIVE_REGISTRY[name]
+        target = drive
     else:
         return {"ok": False, "error": f"Herramienta desconocida: {name}"}
 
@@ -268,6 +274,14 @@ async def execute_tool(
     except InvalidCleaningData as exc:
         # Error de los datos (nombre que no existe, fila repetida…): el mensaje,
         # en español, es para el modelo. No se registra: lleva nombres.
+        return {"ok": False, "error": str(exc)}
+    except DriveAuthError:
+        logger.error("Drive sin permiso: hay que repetir scripts/drive_login.py")
+        return {"ok": False, "error": "He perdido el acceso a Drive; hay que volver a dar permiso."}
+    except DriveApprovalRequired:
+        return {"ok": False, "error": "Google pide confirmar esta acción; hazlo desde Drive."}
+    except DriveError as exc:
+        # Mensaje de Drive para el modelo (no se registra: puede llevar nombres).
         return {"ok": False, "error": str(exc)}
     except Exception:
         logger.exception("Error interno ejecutando la herramienta %s", name)

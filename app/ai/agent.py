@@ -14,6 +14,7 @@ from openai import AsyncOpenAI
 
 from app.ai.prompts import MAX_TASKS_IN_CONTEXT, build_instructions
 from app.ai.cleaning_tools import CLEANING_TOOL_DEFINITIONS
+from app.ai.drive_tools import DRIVE_TOOL_DEFINITIONS, DriveAccess
 from app.ai.tools import TOOL_DEFINITIONS, execute_tool
 from app.domain.conversation import ChatMessage, ConversationStore
 from app.domain.tasks import TaskStore
@@ -52,6 +53,7 @@ class Agent:
         max_turns: int = 8,
         now: Callable[[ZoneInfo], datetime] = datetime.now,
         cleanings: PostgresCleaningStore | None = None,
+        drive: DriveAccess | None = None,
     ):
         self._client = client
         self._store = store
@@ -65,7 +67,13 @@ class Agent:
         # Cuadrantes (Hito 14): sin almacén, ni herramientas ni reglas de cuadrantes
         # (los scripts y tests de tareas siguen igual y no pagan esos tokens).
         self._cleanings = cleanings
-        self._tools = TOOL_DEFINITIONS + (CLEANING_TOOL_DEFINITIONS if cleanings else [])
+        # Drive (Hito 15): igual, solo si está configurado.
+        self._drive = drive
+        self._tools = (
+            TOOL_DEFINITIONS
+            + (CLEANING_TOOL_DEFINITIONS if cleanings else [])
+            + (DRIVE_TOOL_DEFINITIONS if drive else [])
+        )
 
     async def reply(self, user_id: str, text: str) -> str:
         now = self._now(self._tz)  # una sola vez: instrucciones, historial y al guardar
@@ -93,7 +101,9 @@ class Agent:
             if turn == 1:
                 # Solo el número, nunca el contenido (datos personales).
                 logger.info("Tareas en contexto=%d", min(len(pending), MAX_TASKS_IN_CONTEXT))
-            instructions = build_instructions(now, pending, with_cleanings=self._cleanings is not None)
+            instructions = build_instructions(
+                now, pending, with_cleanings=self._cleanings is not None, with_drive=self._drive is not None
+            )
 
             started = time.perf_counter()
             response = await self._client.responses.create(
@@ -141,7 +151,8 @@ class Agent:
             # 2. Ejecutamos cada herramienta y añadimos su resultado, unido por call_id.
             for call in tool_calls:
                 result = await execute_tool(
-                    call.name, call.arguments, user_id, self._store, cleanings=self._cleanings
+                    call.name, call.arguments, user_id, self._store,
+                    cleanings=self._cleanings, drive=self._drive,
                 )
                 # Registramos si fue bien, NUNCA los argumentos (contienen datos personales).
                 logger.info("Herramienta %s ok=%s", call.name, result.get("ok"))

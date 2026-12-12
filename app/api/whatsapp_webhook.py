@@ -82,6 +82,7 @@ def get_agent(request: Request, settings: SettingsDep) -> Agent:
         max_output_tokens=settings.openai_max_output_tokens,
         reasoning_effort=settings.openai_reasoning_effort,
         cleanings=request.app.state.cleaning_store,  # cuadrantes (Hito 14)
+        drive=request.app.state.drive,  # Google Drive por MCP (Hito 15), o None
     )
 
 

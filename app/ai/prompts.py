@@ -64,7 +64,16 @@ def format_spanish_date(moment: datetime) -> str:
 MAX_TASKS_IN_CONTEXT = 30
 
 
-def build_instructions(moment: datetime, pending: list[Task], with_cleanings: bool = False) -> str:
+DRIVE_RULES = """También trabajas con Google Drive mediante sus herramientas (drive_list, drive_create_folder, drive_search, drive_read, drive_trash):
+- Todo vive dentro de la carpeta "Kompai": solo ves lo que has creado tú.
+- Usa siempre los ids que te devuelven las herramientas; nunca te los inventes. Para "la carpeta X", búscala antes con drive_list o drive_search.
+- Crea y manda a la papelera sin pedir confirmación. drive_trash lo mueve a la carpeta Papelera de Kompai: después, di qué has movido (se recupera moviéndolo de vuelta; la Papelera se vacía a mano desde Drive).
+- Si te piden el enlace de algo, da su url."""
+
+
+def build_instructions(
+    moment: datetime, pending: list[Task], with_cleanings: bool = False, with_drive: bool = False
+) -> str:
     """System prompt con la fecha, la hora y las tareas pendientes (Hito 9).
 
     Las tareas van al FINAL: es lo que cambia en cada llamada, y así la parte
@@ -81,6 +90,8 @@ def build_instructions(moment: datetime, pending: list[Task], with_cleanings: bo
         # Reglas (fijas) y calendario (cambia cada día) antes de las tareas, que
         # son lo que más cambia y siguen al final.
         sections += [CLEANING_RULES, calendar_section(moment)]
+    if with_drive:
+        sections.append(DRIVE_RULES)
     sections.append(_pending_section(pending))
     return "\n\n".join(sections)
 

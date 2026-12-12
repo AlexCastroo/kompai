@@ -25,3 +25,32 @@ def test_database_url_is_secret():
 
     assert "s3creta" not in repr(settings)
     assert settings.database_url.get_secret_value().endswith("/kompai")
+
+
+# --- Google Drive por MCP (Hito 15) ---
+
+DRIVE_VARS = ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REFRESH_TOKEN", "DRIVE_ROOT_FOLDER_ID")
+
+
+def test_drive_disabled_by_default(monkeypatch):
+    for var in DRIVE_VARS:
+        monkeypatch.delenv(var, raising=False)
+    # _env_file=None: sin leer el .env de desarrollo (puede tener Drive configurado).
+    assert Settings(_env_file=None).drive_enabled is False
+
+
+def test_drive_enabled_with_all_four(monkeypatch):
+    for var in DRIVE_VARS:
+        monkeypatch.setenv(var, "x")
+    settings = Settings(_env_file=None)
+
+    assert settings.drive_enabled is True
+    assert "x" not in repr(settings.google_refresh_token)  # secreto
+
+
+def test_drive_disabled_if_one_is_missing(monkeypatch):
+    for var in DRIVE_VARS:
+        monkeypatch.setenv(var, "x")
+    monkeypatch.delenv("DRIVE_ROOT_FOLDER_ID")
+
+    assert Settings(_env_file=None).drive_enabled is False

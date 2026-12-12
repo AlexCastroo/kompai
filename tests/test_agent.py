@@ -59,6 +59,7 @@ def make_agent(
     max_turns: int | None = None,  # None = el valor por defecto del agente
     conversations: InMemoryConversationStore | None = None,
     cleanings=None,
+    drive=None,
 ) -> Agent:
     return Agent(
         client=SimpleNamespace(responses=script),
@@ -71,6 +72,7 @@ def make_agent(
         **({"max_turns": max_turns} if max_turns else {}),
         now=lambda tz: datetime(2026, 11, 24, 9, 5, tzinfo=tz),
         cleanings=cleanings,
+        drive=drive,
     )
 
 
@@ -371,3 +373,29 @@ async def test_default_turns_allow_a_full_assignment():
     answer = await make_agent(script, InMemoryTaskStore()).reply(ANA, "Asígnale…")
 
     assert answer == "Hecho"
+
+
+# --- Drive (Hito 15) ---
+
+
+@pytest.mark.anyio
+async def test_agent_without_drive_does_not_offer_drive_tools():
+    script = ScriptedResponses(model_turn(text="Hola"))
+
+    await make_agent(script, InMemoryTaskStore()).reply(ANA, "Hola")
+
+    assert not any(t["name"].startswith("drive_") for t in script.calls[0]["tools"])
+    assert "drive_list" not in script.calls[0]["instructions"]
+
+
+@pytest.mark.anyio
+async def test_agent_with_drive_offers_drive_tools():
+    from app.ai.drive_tools import DriveAccess
+
+    script = ScriptedResponses(model_turn(text="Hola"))
+
+    await make_agent(script, InMemoryTaskStore(), drive=DriveAccess(object(), "ROOT")).reply(ANA, "Hola")
+
+    names = {t["name"] for t in script.calls[0]["tools"]}
+    assert {"drive_list", "drive_create_folder", "drive_search", "drive_read", "drive_trash"} <= names
+    assert "drive_list" in script.calls[0]["instructions"]

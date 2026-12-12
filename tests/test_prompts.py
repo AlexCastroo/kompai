@@ -159,5 +159,6 @@ def test_drive_rules_only_when_enabled():
     with_drive = build_instructions(NOW, [], with_drive=True)
     without = build_instructions(NOW, [])
 
-    assert "drive_list" in with_drive and "papelera" in with_drive
+    assert "drive_list" in with_drive and "Papelera" in with_drive
+    assert "30 días" not in with_drive  # no es la papelera de Google
     assert "drive_list" not in without

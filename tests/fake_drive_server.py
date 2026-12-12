@@ -131,6 +131,16 @@ def make_fake_drive(fail: dict[str, str] | None = None) -> tuple[MCPServer, dict
         return public(files[fileId])
 
     @server.tool()
+    def update_file(fileId: str, title: str | None = None, parentId: str | None = None) -> dict:
+        args = {"fileId": fileId} | ({"title": title} if title else {}) | ({"parentId": parentId} if parentId else {})
+        check("update_file", args)
+        if title:
+            files[fileId]["title"] = title
+        if parentId:
+            files[fileId]["parentId"] = parentId
+        return public(files[fileId])
+
+    @server.tool()
     def trash_file(fileId: str) -> dict:
         check("trash_file", {"fileId": fileId})
         files[fileId]["trashed"] = True

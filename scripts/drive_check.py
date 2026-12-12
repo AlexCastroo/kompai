@@ -4,8 +4,9 @@ Uso (después de scripts/drive_login.py y con el .env completo):
     uv run python -m scripts.drive_check
 
 Trabaja en una subcarpeta "prueba-<fecha y hora>" dentro de "Kompai" y al final
-la manda a la papelera. Comprueba lo que la documentación de Google no deja claro:
-crear carpetas con create_file, buscar con "in ancestors" y la papelera sin aprobación.
+la mueve a "Kompai/Papelera" (la papelera de Google pide aprobación humana: la
+prueba real lo mostró). Comprueba crear carpetas con create_file, subir, leer,
+buscar con "in ancestors" y mover con update_file.
 """
 
 import asyncio
@@ -47,7 +48,7 @@ async def main() -> None:
 
         note = await step(
             "subir un archivo de texto",
-            drive.upload("nota-kompai.txt", "Hola desde Kompai 🧹".encode(), "text/plain", folder.id),
+            drive.upload("nota-kompai.txt", "Hola desde Kompai 🧹".encode(), "text/plain; charset=utf-8", folder.id),
         )
         listed = await step("listar la carpeta", drive.list_folder(folder.id))
         print(f"   {'✅' if any(i.id == note.id for i in listed) else '❌'} aparece el archivo")
@@ -55,7 +56,8 @@ async def main() -> None:
         print(f"   {title!r}: {content!r}")
         found = await step("buscar dentro de Kompai (in ancestors)", drive.search("nota-kompai", root))
         print(f"   {'✅' if any(i.id == note.id for i in found) else '❌'} lo encuentra")
-        await step("mandar la carpeta de prueba a la papelera (sin aprobación)", drive.trash(folder.id))
+        bin_ = await step("carpeta Papelera de Kompai", drive.create_folder("Papelera", root))
+        await step("mover la carpeta de prueba a la Papelera (update_file)", drive.move(folder.id, bin_.id))
         print(f"\nCarpeta Kompai: {(await drive.metadata(root)).url}")
 
 

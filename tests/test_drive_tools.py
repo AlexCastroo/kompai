@@ -71,20 +71,33 @@ async def test_read_tool(drive):
     assert result == {"ok": True, "name": "nota.txt", "content": "Hola"}
 
 
-async def test_trash_says_what_was_trashed(drive):
+async def test_trash_moves_to_kompai_bin_and_says_what(drive):
+    # Google exige aprobación humana para su papelera: Kompai usa la suya,
+    # la carpeta "Papelera" dentro de Kompai (decisión de la usuaria).
     folder = await call(drive, "drive_create_folder", {"name": "Diciembre", "parent_id": None})
 
     result = await call(drive, "drive_trash", {"file_id": folder["folder"]["id"]})
 
-    assert result == {"ok": True, "trashed": "Diciembre (carpeta)"}
-    assert (await call(drive, "drive_list", {"folder_id": None}))["items"] == []
+    assert result == {"ok": True, "trashed": "Diciembre (carpeta)", "moved_to": "Papelera"}
+    [bin_] = (await call(drive, "drive_list", {"folder_id": None}))["items"]
+    assert bin_["name"] == "Papelera"
+    inside = (await call(drive, "drive_list", {"folder_id": bin_["id"]}))["items"]
+    assert [i["name"] for i in inside] == ["Diciembre"]
+
+
+async def test_trash_refuses_the_bin_itself(drive):
+    bin_ = await call(drive, "drive_create_folder", {"name": "Papelera", "parent_id": None})
+
+    result = await call(drive, "drive_trash", {"file_id": bin_["folder"]["id"]})
+
+    assert result["ok"] is False
 
 
 async def test_trash_refuses_root(drive):
     result = await call(drive, "drive_trash", {"file_id": ROOT})
 
     assert result["ok"] is False
-    assert not drive.files[ROOT].get("trashed")
+    assert drive.files[ROOT]["parentId"] is None
 
 
 async def test_trash_unknown_id(drive):

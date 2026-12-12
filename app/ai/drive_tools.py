@@ -64,8 +64,8 @@ DRIVE_TOOL_DEFINITIONS: list[dict] = [
     ),
     _tool(
         "drive_trash",
-        "Manda una carpeta o archivo a la papelera de Drive (se puede recuperar 30 días). "
-        "Devuelve qué ha mandado: dilo en tu respuesta.",
+        "Manda una carpeta o archivo a la carpeta Papelera de Kompai (se recupera moviéndolo "
+        "de vuelta; se vacía a mano en Drive). Devuelve qué ha mandado: dilo en tu respuesta.",
         {"file_id": {"type": "string", "description": "id de la carpeta o archivo"}},
     ),
 ]
@@ -133,7 +133,12 @@ async def _read(args: FileArgs, user_id: str, drive: DriveAccess) -> dict:
     return {"ok": True, "name": name, "content": content}
 
 
+BIN_NAME = "Papelera"
+
+
 async def _trash(args: FileArgs, user_id: str, drive: DriveAccess) -> dict:
+    # La papelera de Google pide aprobación humana (prueba real): Kompai usa la suya,
+    # una carpeta "Papelera" dentro de Kompai (decisión de la usuaria).
     if args.file_id == drive.root_id:
         # Sin la carpeta Kompai, Drive dejaría de funcionar hasta repetir drive_login.
         return {"ok": False, "error": "La carpeta Kompai no se puede mandar a la papelera."}
@@ -141,9 +146,12 @@ async def _trash(args: FileArgs, user_id: str, drive: DriveAccess) -> dict:
         item = await drive.store.metadata(args.file_id)
     except DriveError:
         return {"ok": False, "error": f"No existe ningún archivo o carpeta con id {args.file_id}"}
-    await drive.store.trash(args.file_id)
+    bin_ = await drive.store.create_folder(BIN_NAME, drive.root_id)  # la crea la primera vez
+    if args.file_id == bin_.id:
+        return {"ok": False, "error": "La Papelera no se puede mandar a sí misma; se vacía a mano en Drive."}
+    await drive.store.move(args.file_id, bin_.id)
     kind = "carpeta" if item.is_folder else "archivo"
-    return {"ok": True, "trashed": f"{item.name} ({kind})"}
+    return {"ok": True, "trashed": f"{item.name} ({kind})", "moved_to": BIN_NAME}
 
 
 DRIVE_REGISTRY = {

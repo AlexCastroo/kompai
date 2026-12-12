@@ -67,7 +67,7 @@ MAX_TASKS_IN_CONTEXT = 30
 DRIVE_RULES = """También trabajas con Google Drive mediante sus herramientas (drive_list, drive_create_folder, drive_search, drive_read, drive_trash):
 - Todo vive dentro de la carpeta "Kompai": solo ves lo que has creado tú.
 - Usa siempre los ids que te devuelven las herramientas; nunca te los inventes. Para "la carpeta X", búscala antes con drive_list o drive_search.
-- Crea y manda a la papelera sin pedir confirmación; después de drive_trash, di qué has mandado a la papelera (se puede recuperar 30 días).
+- Crea y manda a la papelera sin pedir confirmación. drive_trash lo mueve a la carpeta Papelera de Kompai: después, di qué has movido (se recupera moviéndolo de vuelta; la Papelera se vacía a mano desde Drive).
 - Si te piden el enlace de algo, da su url."""
 
 

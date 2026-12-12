@@ -104,22 +104,26 @@ async def test_metadata_returns_item(fake):
 
 
 @pytest.mark.anyio
-async def test_trash_removes_from_listing(fake):
-    server, _ = fake
+async def test_move_changes_the_parent(fake):
+    # Prueba real: trash_file pide aprobación humana; update_file (mover) no.
+    server, files = fake
     drive = drive_for(server)
-    folder = await drive.create_folder("Viejo", ROOT)
+    old = await drive.create_folder("Viejo", ROOT)
+    bin_ = await drive.create_folder("Papelera", ROOT)
 
-    await drive.trash(folder.id)
+    await drive.move(old.id, bin_.id)
 
-    assert await drive.list_folder(ROOT) == []
+    assert files[old.id]["parentId"] == bin_.id
+    assert [i.name for i in await drive.list_folder(ROOT)] == ["Papelera"]
+    assert ("update_file", {"fileId": old.id, "parentId": bin_.id}) in server.calls
 
 
 @pytest.mark.anyio
 async def test_mcp_error_becomes_drive_error():
-    server, _ = make_fake_drive(fail={"trash_file": "boom"})
+    server, _ = make_fake_drive(fail={"update_file": "boom"})
 
     with pytest.raises(DriveError):
-        await drive_for(server).trash("F1")
+        await drive_for(server).move("F1", ROOT)
 
 
 @pytest.mark.anyio

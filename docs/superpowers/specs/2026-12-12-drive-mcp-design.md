@@ -94,6 +94,11 @@ Si alguna falla, se rediseña la herramienta con MCP o se quita (ver "Todo por M
 - Que `v1self` deja usar `trash_file` sin aprobación con `drive.file`.
 - Que `search_files` con `'<raíz>' in ancestors` funciona con `drive.file`.
 
+## Resultado de la prueba real (2026-12-12)
+
+- `create_file` con `contentMimeType` = carpeta ✅; `in ancestors` ✅.
+- `trash_file` **pide aprobación humana** también en `v1self` → rediseño con MCP (decisión de la usuaria): `drive_trash` mueve a la carpeta **`Kompai/Papelera`** con `update_file` (que no pide aprobación). Se recupera moviéndolo de vuelta; se vacía a mano.
+
 ## Dependencia nueva
 
 - **`mcp`** (librería oficial de Python, v2.3): cliente y servidor MCP. Trae algunas dependencias propias (starlette, uvicorn, pyjwt…). Es lo que se quiere aprender, y la alternativa (escribir JSON-RPC a mano) no enseña el estándar.

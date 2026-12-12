@@ -108,8 +108,13 @@ class McpDrive:
     async def metadata(self, file_id: str) -> DriveItem:
         return _item(await self._call("get_file_metadata", {"fileId": file_id}))
 
-    async def trash(self, file_id: str) -> None:
-        await self._call("trash_file", {"fileId": file_id})
+    async def move(self, file_id: str, new_parent_id: str) -> None:
+        """Mueve un archivo o carpeta (update_file).
+
+        Para "borrar", Kompai mueve a su propia Papelera: la prueba real mostró
+        que trash_file pide aprobación humana (también en v1self), y Kompai no puede darla.
+        """
+        await self._call("update_file", {"fileId": file_id, "parentId": new_parent_id})
 
     async def upload(self, name: str, data: bytes, mime: str, parent_id: str) -> DriveItem:
         """Sube un archivo (lo usará la pieza c para los PDF). Los bytes nunca pasan por el modelo."""

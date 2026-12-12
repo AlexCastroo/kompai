@@ -71,6 +71,7 @@ Decisiones tomadas (2026-12-08/10):
 
 - [Contexto y memoria](conceptos/contexto-y-memoria.md) y [concurrencia y candados](conceptos/concurrencia-y-candados.md): los conceptos del Hito 5.
 - [Resumen de contexto](conceptos/resumen-de-contexto.md): la alternativa que dejamos para más adelante.
+- Hito 12: [audio y códecs](conceptos/audio-y-codecs.md) · [modelos multimodales](conceptos/modelos-multimodales.md) · [archivos de WhatsApp](conceptos/archivos-de-whatsapp.md) · [`to_thread`](conceptos/tareas-segundo-plano.md).
 - Código, por orden de lectura: `app/infrastructure/conversation_store.py` → `app/application/user_locks.py` → `app/application/handle_message.py` → `app/ai/agent.py`.
 - Medir tokens (en PowerShell/Git Bash, con `PYTHONIOENCODING=utf-8` si se redirige la salida): `uv run python -m scripts.token_lab --flujo largo` (o `--flujo editar`, `--detalle`). Informes en `logs/`.
 

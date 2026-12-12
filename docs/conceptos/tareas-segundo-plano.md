@@ -43,3 +43,19 @@ Para el MVP es suficiente. Cuando necesitemos tareas programadas (recordatorios,
 
 - `app/api/whatsapp_webhook.py`: `background_tasks.add_task(...)`.
 - `app/application/handle_message.py`: el `try/except` con `logger.exception`.
+
+## Trabajo que usa CPU: `asyncio.to_thread` (Hito 12)
+
+`BackgroundTasks` y `async` sirven mientras el trabajo es **esperar** (a OpenAI, a la base de datos, a Meta): durante la espera, el servidor atiende a otras usuarias.
+
+Pero convertir un audio de ogg a wav no espera: **calcula**. Si se hace directamente dentro de una función `async`, bloquea el bucle de eventos y **todo Kompai se para** hasta que acaba.
+
+```python
+wav, seconds = await asyncio.to_thread(to_wav, data)   # se ejecuta en otro hilo
+```
+
+`asyncio.to_thread` manda la función a un hilo aparte y espera su resultado sin bloquear: mientras se convierte el audio, los demás mensajes se siguen atendiendo.
+
+Regla: **esperar → `await`; calcular mucho → `to_thread`**.
+
+En Kompai: [`app/ai/voice.py`](../../app/ai/voice.py).

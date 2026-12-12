@@ -1,4 +1,7 @@
+import array
 import asyncio
+import io
+import math
 import os
 from concurrent.futures import ThreadPoolExecutor
 
@@ -69,3 +72,30 @@ def _migrate(url: str) -> None:
     cfg = AlembicConfig("alembic.ini")
     cfg.set_main_option("sqlalchemy.url", url)
     command.upgrade(cfg, "head")
+
+
+# --- Notas de voz (Hito 12) ---
+
+
+def _make_ogg(seconds: float, rate: int = 48000) -> bytes:
+    """Una nota de voz de prueba: un pitido en ogg/Opus, como las de WhatsApp."""
+    import av
+
+    buffer = io.BytesIO()
+    with av.open(buffer, "w", format="ogg") as container:
+        stream = container.add_stream("libopus", rate=rate, layout="mono")
+        total = int(seconds * rate)
+        samples = array.array("h", (int(9000 * math.sin(2 * math.pi * 440 * i / rate)) for i in range(total)))
+        frame = av.AudioFrame(format="s16", layout="mono", samples=total)
+        frame.planes[0].update(samples.tobytes())
+        frame.sample_rate = rate
+        for packet in stream.encode(frame):
+            container.mux(packet)
+        for packet in stream.encode(None):
+            container.mux(packet)
+    return buffer.getvalue()
+
+
+@pytest.fixture
+def make_ogg():
+    return _make_ogg

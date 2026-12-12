@@ -5,7 +5,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api.whatsapp_webhook import get_agent, get_user_locks, get_whatsapp_client
+from app.api.whatsapp_webhook import get_agent, get_listener, get_user_locks, get_whatsapp_client
 from app.application.handle_message import NON_TEXT_MESSAGE
 from app.application.user_locks import UserLocks
 from app.main import app
@@ -34,11 +34,17 @@ class FakeResponder:
         pass
 
 
+class FakeListener:
+    async def transcribe(self, media_id: str) -> str:
+        return f"audio {media_id}"
+
+
 @pytest.fixture
 def fake_client():
     fake = FakeWhatsAppClient()
     app.dependency_overrides[get_whatsapp_client] = lambda: fake
     app.dependency_overrides[get_agent] = lambda: FakeResponder()
+    app.dependency_overrides[get_listener] = lambda: FakeListener()
     # TestClient sin "with" no ejecuta el lifespan: app.state.user_locks no existe.
     app.dependency_overrides[get_user_locks] = lambda: UserLocks()
     yield fake
@@ -163,3 +169,16 @@ def test_non_text_message_gets_polite_reply(client, fake_client):
 
     assert response.status_code == 200
     assert fake_client.sent == [("34600111222", NON_TEXT_MESSAGE)]
+
+
+def test_voice_note_is_transcribed_and_answered(client, fake_client):
+    payload = text_message_payload()
+    message = payload["entry"][0]["changes"][0]["value"]["messages"][0]
+    message["type"] = "audio"
+    del message["text"]
+    message["audio"] = {"id": "MEDIA_ID", "mime_type": "audio/ogg; codecs=opus", "voice": True}
+
+    response = post_signed(client, payload)
+
+    assert response.status_code == 200
+    assert fake_client.sent == [("34600111222", "🎤 «audio MEDIA_ID»\n\nIA: audio MEDIA_ID")]

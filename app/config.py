@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     # --- OpenAI ---
     openai_api_key: SecretStr
     openai_model: str = "gpt-5.4-mini"
+    # Modelo que escucha las notas de voz y las pasa a texto (Hito 12).
+    openai_audio_model: str = "gpt-audio-mini"
     # Límite de tokens de salida (en modelos de razonamiento incluye lo que "piensa").
     openai_max_output_tokens: int = 1000
     # Cuánto razona el modelo antes de responder: más = mejor pero más lento y caro.

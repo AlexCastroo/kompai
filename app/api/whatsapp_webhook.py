@@ -8,6 +8,7 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field, ValidationError
 
 from app.ai.agent import Agent
+from app.ai.voice import VoiceNotes
 from app.application.handle_message import IncomingMessage, handle_message
 from app.application.user_locks import UserLocks
 from app.config import Settings, get_settings
@@ -29,11 +30,16 @@ class TextBody(BaseModel):
     body: str
 
 
+class MediaRef(BaseModel):
+    id: str  # el audio no viene en el webhook: solo su id (se descarga aparte)
+
+
 class WAMessage(BaseModel):
     from_: str = Field(alias="from")  # "from" es palabra reservada en Python
     id: str
     type: str
     text: TextBody | None = None
+    audio: MediaRef | None = None
 
 
 class ChangeValue(BaseModel):
@@ -77,6 +83,15 @@ def get_agent(request: Request, settings: SettingsDep) -> Agent:
         reasoning_effort=settings.openai_reasoning_effort,
         cleanings=request.app.state.cleaning_store,  # cuadrantes (Hito 14)
     )
+
+
+def get_listener(
+    request: Request,
+    settings: SettingsDep,
+    whatsapp: Annotated[WhatsAppClient, Depends(get_whatsapp_client)],
+) -> VoiceNotes:
+    # Notas de voz (Hito 12): un modelo de audio escucha; el agente actúa.
+    return VoiceNotes(client=request.app.state.openai, media=whatsapp, model=settings.openai_audio_model)
 
 
 def get_user_locks(request: Request) -> UserLocks:
@@ -123,6 +138,7 @@ async def receive(
     whatsapp: Annotated[WhatsAppClient, Depends(get_whatsapp_client)],
     agent: Annotated[Agent, Depends(get_agent)],
     locks: Annotated[UserLocks, Depends(get_user_locks)],
+    listener: Annotated[VoiceNotes, Depends(get_listener)],
 ) -> dict[str, str]:
     """Recibe eventos de WhatsApp: mensajes nuevos y avisos de estado."""
     # Necesitamos el cuerpo crudo (bytes exactos) para validar la firma;
@@ -151,8 +167,9 @@ async def receive(
                     sender=msg.from_,
                     type=msg.type,
                     text=msg.text.body if msg.text else None,
+                    media_id=msg.audio.id if msg.audio else None,
                 )
                 # Meta espera un 200 rápido: la respuesta se envía después.
-                background_tasks.add_task(handle_message, incoming, whatsapp, agent, locks)
+                background_tasks.add_task(handle_message, incoming, whatsapp, agent, locks, listener)
 
     return {"status": "ok"}

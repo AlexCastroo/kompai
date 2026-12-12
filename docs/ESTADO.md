@@ -1,6 +1,6 @@
 # Estado del proyecto (para retomar)
 
-**Última actualización:** 2026-12-10 · Kompai en producción · **Hito 14 hecho** (herramientas de los cuadrantes: Kompai guarda, consulta y corrige cuadrantes por WhatsApp) · siguiente: PDF / Drive / foto del folio
+**Última actualización:** 2026-12-12 · Kompai en producción · **Hito 12 hecho** (notas de voz: se transcriben con `gpt-audio-mini` y la respuesta empieza con 🎤 «lo entendido») · siguiente: Drive por MCP / PDF / foto del folio
 
 ## Dónde estamos
 
@@ -18,6 +18,7 @@
 | 9. Tareas en el contexto (menos vueltas) | ✅ Hecho (−24 a −30 % de tokens; editar en 2 vueltas, consultar en 1) |
 | 10. Despliegue en el VPS (`kompai.aceconnect.es`) | ✅ En producción (2026-12-08): `/opt/kompai`, número de prueba +1 555-184-6515, token permanente, WABA suscrita a la app |
 | 11. Lista de números autorizados | ⏸️ En pausa (2026-12-10): se retoma cuando la madre esté disponible |
+| 12. Notas de voz | ✅ Hecho (2026-12-12): descarga de Meta, ogg→wav con PyAV, `gpt-audio-mini` transcribe, agente igual, respuesta con 🎤 · verificado con OpenAI real (voz sintética) · 204 tests · [hitos/12-notas-de-voz.md](hitos/12-notas-de-voz.md) |
 | 13. Base de datos de los cuadrantes | ✅ Hecho (2026-12-10): 5 tablas (migración `0003`), guardado de un mes en bloque por nombres, total mensual en SQL · [hitos/13-base-de-datos-cuadrantes.md](hitos/13-base-de-datos-cuadrantes.md) |
 | 14. Herramientas de los cuadrantes | ✅ Hecho (2026-12-10): 7 herramientas, guardar sin confirmar, calendario en el prompt, nombres sin tildes, migración `0004` · verificado con OpenAI real · 187 tests · +1.200 tokens por llamada · [hitos/14-herramientas-cuadrantes.md](hitos/14-herramientas-cuadrantes.md) |
 
@@ -70,6 +71,7 @@ Decisiones tomadas (2026-12-08/10):
 
 - [Contexto y memoria](conceptos/contexto-y-memoria.md) y [concurrencia y candados](conceptos/concurrencia-y-candados.md): los conceptos del Hito 5.
 - [Resumen de contexto](conceptos/resumen-de-contexto.md): la alternativa que dejamos para más adelante.
+- Hito 12: [audio y códecs](conceptos/audio-y-codecs.md) · [modelos multimodales](conceptos/modelos-multimodales.md) · [archivos de WhatsApp](conceptos/archivos-de-whatsapp.md) · [`to_thread`](conceptos/tareas-segundo-plano.md).
 - Código, por orden de lectura: `app/infrastructure/conversation_store.py` → `app/application/user_locks.py` → `app/application/handle_message.py` → `app/ai/agent.py`.
 - Medir tokens (en PowerShell/Git Bash, con `PYTHONIOENCODING=utf-8` si se redirige la salida): `uv run python -m scripts.token_lab --flujo largo` (o `--flujo editar`, `--detalle`). Informes en `logs/`.
 

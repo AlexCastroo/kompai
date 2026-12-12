@@ -14,6 +14,7 @@ from openai import AsyncOpenAI
 
 from app.ai.prompts import MAX_TASKS_IN_CONTEXT, build_instructions
 from app.ai.cleaning_tools import CLEANING_TOOL_DEFINITIONS
+from app.ai.cuadrante_tools import CUADRANTE_TOOL_DEFINITIONS, CuadranteAccess
 from app.ai.drive_tools import DRIVE_TOOL_DEFINITIONS, DriveAccess
 from app.ai.tools import TOOL_DEFINITIONS, execute_tool
 from app.domain.conversation import ChatMessage, ConversationStore
@@ -54,6 +55,7 @@ class Agent:
         now: Callable[[ZoneInfo], datetime] = datetime.now,
         cleanings: PostgresCleaningStore | None = None,
         drive: DriveAccess | None = None,
+        cuadrante: CuadranteAccess | None = None,
     ):
         self._client = client
         self._store = store
@@ -69,10 +71,13 @@ class Agent:
         self._cleanings = cleanings
         # Drive (Hito 15): igual, solo si está configurado.
         self._drive = drive
+        # Cuadrante en PDF (Hito 16): necesita cuadrantes y Drive.
+        self._cuadrante = cuadrante
         self._tools = (
             TOOL_DEFINITIONS
             + (CLEANING_TOOL_DEFINITIONS if cleanings else [])
             + (DRIVE_TOOL_DEFINITIONS if drive else [])
+            + (CUADRANTE_TOOL_DEFINITIONS if cuadrante else [])
         )
 
     async def reply(self, user_id: str, text: str) -> str:
@@ -102,7 +107,8 @@ class Agent:
                 # Solo el número, nunca el contenido (datos personales).
                 logger.info("Tareas en contexto=%d", min(len(pending), MAX_TASKS_IN_CONTEXT))
             instructions = build_instructions(
-                now, pending, with_cleanings=self._cleanings is not None, with_drive=self._drive is not None
+                now, pending, with_cleanings=self._cleanings is not None, with_drive=self._drive is not None,
+                with_cuadrante=self._cuadrante is not None,
             )
 
             started = time.perf_counter()
@@ -152,7 +158,7 @@ class Agent:
             for call in tool_calls:
                 result = await execute_tool(
                     call.name, call.arguments, user_id, self._store,
-                    cleanings=self._cleanings, drive=self._drive,
+                    cleanings=self._cleanings, drive=self._drive, cuadrante=self._cuadrante,
                 )
                 # Registramos si fue bien, NUNCA los argumentos (contienen datos personales).
                 logger.info("Herramienta %s ok=%s", call.name, result.get("ok"))

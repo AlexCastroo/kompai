@@ -32,7 +32,8 @@ from openai import AsyncOpenAI
 from app.ai.agent import Agent
 from app.ai.prompts import build_instructions
 from app.config import get_settings
-from app.main import make_drive_access
+from app.main import make_cuadrante_access, make_drive_access
+from app.infrastructure.template_store import PostgresTemplateStore
 from app.infrastructure.cleaning_store import PostgresCleaningStore
 from app.infrastructure.db import make_engine, make_session_factory
 from app.infrastructure.conversation_store import InMemoryConversationStore
@@ -47,7 +48,9 @@ async def main(text: str | None, show_prompt: bool, cuadrantes: bool = False, dr
     if show_prompt:
         print("=== SYSTEM PROMPT ===")
         now = datetime.now(ZoneInfo(settings.timezone))
-        print(build_instructions(now, [], with_cleanings=cuadrantes, with_drive=drive))  # sin tareas: solo el prompt base
+        print(build_instructions(
+            now, [], with_cleanings=cuadrantes, with_drive=drive, with_cuadrante=cuadrantes and drive
+        ))  # sin tareas: solo el prompt base
         print()
 
     # Cuadrantes (Hito 14): en la base de desarrollo, no en memoria.
@@ -66,6 +69,7 @@ async def main(text: str | None, show_prompt: bool, cuadrantes: bool = False, dr
         timeout=settings.openai_timeout_seconds,
         max_retries=2,
     ) as client:
+        drive_access = make_drive_access(settings, http) if drive else None
         agent = Agent(
             client=client,
             store=store,
@@ -75,7 +79,11 @@ async def main(text: str | None, show_prompt: bool, cuadrantes: bool = False, dr
             max_output_tokens=settings.openai_max_output_tokens,
             reasoning_effort=settings.openai_reasoning_effort,
             cleanings=cleanings,
-            drive=make_drive_access(settings, http) if drive else None,  # Hito 15
+            drive=drive_access,  # Hito 15
+            # PDF del cuadrante (Hito 16): con --cuadrantes y --drive a la vez.
+            cuadrante=make_cuadrante_access(
+                cleanings, PostgresTemplateStore(make_session_factory(engine)), drive_access
+            ) if cleanings else None,
         )
 
         async def ask(message: str) -> None:

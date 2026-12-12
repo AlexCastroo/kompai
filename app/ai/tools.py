@@ -14,6 +14,7 @@ from datetime import date, time
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.ai.cleaning_tools import CLEANING_REGISTRY
+from app.ai.cuadrante_tools import CUADRANTE_REGISTRY, CuadranteAccess
 from app.ai.drive_tools import DRIVE_REGISTRY, DriveAccess
 from app.domain.cleanings import InvalidCleaningData
 from app.domain.drive import DriveApprovalRequired, DriveAuthError, DriveError
@@ -238,6 +239,7 @@ async def execute_tool(
     store: TaskStore,
     cleanings: PostgresCleaningStore | None = None,
     drive: DriveAccess | None = None,
+    cuadrante: CuadranteAccess | None = None,
 ) -> dict:
     """Valida y ejecuta una herramienta pedida por el modelo.
 
@@ -255,6 +257,9 @@ async def execute_tool(
     elif name in DRIVE_REGISTRY and drive is not None:
         args_model, handler = DRIVE_REGISTRY[name]
         target = drive
+    elif name in CUADRANTE_REGISTRY and cuadrante is not None:
+        args_model, handler = CUADRANTE_REGISTRY[name]
+        target = cuadrante
     else:
         return {"ok": False, "error": f"Herramienta desconocida: {name}"}
 

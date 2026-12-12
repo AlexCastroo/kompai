@@ -43,6 +43,14 @@ class Responder(Protocol):
         ...
 
 
+WHATSAPP_MAX_CHARS = 4096  # límite de WhatsApp para un mensaje de texto
+MAX_ECHO_CHARS = 1000  # lo entendido de un audio largo se recorta; la respuesta va entera
+
+
+def _shorten(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
 class Listener(Protocol):
     """Pasa una nota de voz a texto (Hito 12)."""
 
@@ -89,7 +97,9 @@ async def handle_message(
 
         # Lo entendido del audio va delante: como los cuadrantes se guardan sin
         # confirmar, así un error de transcripción se ve al momento.
-        body = f"🎤 «{heard}»\n\n{reply}" if heard else reply
+        body = f"🎤 «{_shorten(heard, MAX_ECHO_CHARS)}»\n\n{reply}" if heard else reply
+        # WhatsApp rechaza textos más largos: la usuaria se quedaría sin respuesta.
+        body = _shorten(body, WHATSAPP_MAX_CHARS)
 
         try:
             await sender.send_text(to=message.sender, body=body)

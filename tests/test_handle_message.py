@@ -281,3 +281,39 @@ async def test_too_long_voice_note_says_so():
     )
 
     assert sender.sent == [("34600111222", AUDIO_TOO_LONG_MESSAGE)]
+
+
+@pytest.mark.anyio
+async def test_long_voice_note_echo_is_shortened_so_the_reply_fits_in_whatsapp():
+    # Revisión del Hito 12: WhatsApp rechaza textos de más de 4096 caracteres.
+    # Un audio de ~5 min transcrito los supera: los datos se guardaban, pero la
+    # usuaria no recibía ni lo entendido ni la confirmación.
+    sender, responder = FakeSender(), FakeResponder(answer="Hecho: guardado.")
+
+    await handle_message(voice_message(), sender, responder, UserLocks(), FakeListener(heard="a" * 5000))
+
+    body = sender.sent[0][1]
+    assert len(body) <= 4096
+    assert body.startswith("🎤 «aaa")
+    assert "…»" in body  # se nota que está recortado
+    assert body.endswith("Hecho: guardado.")  # la confirmación llega entera
+    assert responder.received[0][1] == "a" * 5000  # el agente recibe el audio completo
+
+
+@pytest.mark.anyio
+async def test_very_long_answer_is_cut_to_whatsapp_limit():
+    sender, responder = FakeSender(), FakeResponder(answer="b" * 5000)
+
+    await handle_message(text_message(), sender, responder, UserLocks())
+
+    assert len(sender.sent[0][1]) <= 4096
+
+
+@pytest.mark.anyio
+async def test_ai_failure_after_voice_note_shows_what_was_heard_and_apologises():
+    sender, responder = FakeSender(), FakeResponder(fail=True)
+
+    await handle_message(voice_message(), sender, responder, UserLocks(), FakeListener(heard="Hola"))
+
+    assert sender.sent == [("34600111222", f"🎤 «Hola»\n\n{APOLOGY_MESSAGE}")]
+    assert responder.remembered == []

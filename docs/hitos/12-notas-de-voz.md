@@ -44,6 +44,13 @@ uv run python -m scripts.transcribe_audio mi_nota.ogg   # con un audio tuyo
 
 `--demo` genera la nota con la voz sintética de OpenAI en ogg/Opus (como WhatsApp). Pendiente: probar con audios reales de la madre (ruido, acento, nombres de calles) y por WhatsApp tras desplegar.
 
+## Revisión independiente
+
+Lista para fusionar tras un arreglo:
+- **Límite de 4096 caracteres de WhatsApp:** con un audio largo (~5 min) o una respuesta larga, Meta rechazaba el mensaje; los datos quedaban guardados pero la usuaria no recibía nada. Ahora lo entendido se recorta a 1000 caracteres (`…»`) y el mensaje entero a 4096; el agente sigue recibiendo el audio completo.
+
+Pendientes menores: comprobar que la URL de descarga es de Meta antes de mandar el token; descargar por partes si Meta no dice el tamaño; el modelo podría escribir "[inaudible]" en vez de nada (se vería en la línea 🎤); el candado de la usuaria se mantiene durante la transcripción.
+
 ## Archivos
 
 - `app/infrastructure/whatsapp_client.py` → `download_media(media_id)`
@@ -53,4 +60,4 @@ uv run python -m scripts.transcribe_audio mi_nota.ogg   # con un audio tuyo
 - `app/api/whatsapp_webhook.py` → lee `audio.id`; dependencia `get_listener`
 - Config: `OPENAI_AUDIO_MODEL` (por defecto `gpt-audio-mini`)
 
-Tests: 201 (14 nuevos: descarga, conversión con un ogg/Opus generado en el test, transcripción, flujo y webhook).
+Tests: 204 (17 nuevos: descarga, conversión con un ogg/Opus generado en el test, transcripción, flujo y webhook).

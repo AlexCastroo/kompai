@@ -42,6 +42,13 @@ class Settings(BaseSettings):
     openai_reasoning_effort: str = "low"
     openai_timeout_seconds: float = 30.0
 
+    # --- Google Drive por MCP (Hito 15) ---
+    # Se obtienen con: uv run python -m scripts.drive_login. Sin las cuatro, no hay Drive.
+    google_client_id: str | None = None
+    google_client_secret: SecretStr | None = None
+    google_refresh_token: SecretStr | None = None
+    drive_root_folder_id: str | None = None
+
     # Zona horaria de la usuaria: se usa para decirle al modelo la fecha y hora.
     timezone: str = "Europe/Madrid"
 
@@ -57,6 +64,13 @@ class Settings(BaseSettings):
     database_url: SecretStr
     # Base de pruebas (kompai_test). Opcional: sin ella, los tests de Postgres se saltan.
     test_database_url: SecretStr | None = None
+
+    @property
+    def drive_enabled(self) -> bool:
+        """Drive solo se ofrece al agente si están las cuatro variables."""
+        return all(
+            (self.google_client_id, self.google_client_secret, self.google_refresh_token, self.drive_root_folder_id)
+        )
 
 
 @lru_cache

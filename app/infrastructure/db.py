@@ -190,6 +190,19 @@ class EmployeeNoteRow(Base):
     amount: Mapped[Decimal | None] = mapped_column(_MONEY)
 
 
+class CuadranteTemplateRow(Base):
+    """Una versión de la plantilla del cuadrante (Hito 16). La vigente es la última."""
+
+    __tablename__ = "cuadrante_templates"
+    __table_args__ = (Index("ix_cuadrante_templates_user_id_id", "user_id", "id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(32))
+    html: Mapped[str] = mapped_column(Text)
+    note: Mapped[str] = mapped_column(String(200))  # qué cambió (lo dice el agente)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 def make_engine(url: str) -> AsyncEngine:
     # pool_pre_ping: antes de usar una conexión del pool, comprueba que sigue viva
     # (p. ej. tras reiniciar el contenedor de Postgres).

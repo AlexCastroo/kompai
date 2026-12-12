@@ -7,11 +7,12 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, R
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field, ValidationError
 
-from app.ai.agent import Agent
+from app.ai.agent import AccountTools, Agent
 from app.ai.voice import VoiceNotes
 from app.application.handle_message import IncomingMessage, handle_message
 from app.application.user_locks import UserLocks
 from app.config import Settings, get_settings
+from app.domain.accounts import AccountDirectory
 from app.infrastructure.whatsapp_client import WhatsAppClient
 
 logger = logging.getLogger(__name__)
@@ -82,8 +83,8 @@ def get_agent(request: Request, settings: SettingsDep) -> Agent:
         max_output_tokens=settings.openai_max_output_tokens,
         reasoning_effort=settings.openai_reasoning_effort,
         cleanings=request.app.state.cleaning_store,  # cuadrantes (Hito 14)
-        drive=request.app.state.drive,  # Google Drive por MCP (Hito 15), o None
-        cuadrante=request.app.state.cuadrante,  # PDF del cuadrante (Hito 16), o None
+        # Drive (Hito 15) y PDF (Hito 16) de la cuenta que escribe (Hito 11), o ninguno.
+        tools_for=lambda account: request.app.state.account_tools.get(account, AccountTools()),
     )
 
 
@@ -94,6 +95,11 @@ def get_listener(
 ) -> VoiceNotes:
     # Notas de voz (Hito 12): un modelo de audio escucha; el agente actúa.
     return VoiceNotes(client=request.app.state.openai, media=whatsapp, model=settings.openai_audio_model)
+
+
+def get_accounts(request: Request) -> AccountDirectory:
+    # Número → cuenta (Hito 11), creado en el lifespan a partir de KOMPAI_ACCOUNTS.
+    return request.app.state.accounts
 
 
 def get_user_locks(request: Request) -> UserLocks:
@@ -141,6 +147,7 @@ async def receive(
     agent: Annotated[Agent, Depends(get_agent)],
     locks: Annotated[UserLocks, Depends(get_user_locks)],
     listener: Annotated[VoiceNotes, Depends(get_listener)],
+    accounts: Annotated[AccountDirectory, Depends(get_accounts)],
 ) -> dict[str, str]:
     """Recibe eventos de WhatsApp: mensajes nuevos y avisos de estado."""
     # Necesitamos el cuerpo crudo (bytes exactos) para validar la firma;
@@ -164,9 +171,16 @@ async def receive(
             for msg in change.value.messages:
                 # Registramos id y tipo, NUNCA el contenido: es información personal.
                 logger.info("Mensaje recibido id=%s type=%s", msg.id, msg.type)
+                account = accounts.for_phone(msg.from_)
+                if account is None:
+                    # Hito 11: solo responden los números de una cuenta. Sin IA, sin
+                    # transcripción, sin respuesta. Solo los 4 últimos dígitos en el log.
+                    logger.info("Mensaje de un número no autorizado (…%s) ignorado", msg.from_[-4:])
+                    continue
                 incoming = IncomingMessage(
                     message_id=msg.id,
                     sender=msg.from_,
+                    account=account.name,
                     type=msg.type,
                     text=msg.text.body if msg.text else None,
                     media_id=msg.audio.id if msg.audio else None,

@@ -18,7 +18,8 @@ class IncomingMessage:
     """Mensaje entrante, independiente del formato del webhook de Meta."""
 
     message_id: str
-    sender: str  # número de teléfono en formato internacional sin "+"
+    sender: str  # número de teléfono en formato internacional sin "+" (a quién se responde)
+    account: str  # cuenta dueña de los datos (Hito 11): sus móviles comparten datos y conversación
     type: str  # "text", "audio", "image"...
     text: str | None = None
     media_id: str | None = None  # notas de voz: id del audio en WhatsApp
@@ -68,7 +69,8 @@ async def handle_message(
     # Un mensaje de cada vez por usuaria: pensar Y enviar van dentro del candado,
     # así el historial se guarda en orden y las respuestas salen en orden.
     # "async with" libera el candado aunque algo falle dentro.
-    async with locks.for_user(message.sender):
+    # Candado por CUENTA: dos móviles de la misma persona se atienden de uno en uno.
+    async with locks.for_user(message.account):
         ai_answered = False  # solo las respuestas de la IA van al historial
         text, heard, reply = None, None, None
         if message.type == "text":
@@ -86,7 +88,7 @@ async def handle_message(
         if reply is None:
             if text:
                 try:
-                    reply = await responder.reply(message.sender, text)
+                    reply = await responder.reply(message.account, text)
                     ai_answered = True
                 except Exception:
                     # La usuaria nunca se queda sin respuesta; el detalle va al log.
@@ -113,7 +115,7 @@ async def handle_message(
         # Ni las disculpas ni los avisos de "solo texto" se guardan.
         if ai_answered:
             try:
-                await responder.remember(message.sender, text, reply)
+                await responder.remember(message.account, text, reply)
             except Exception:
                 # La usuaria ya tiene su respuesta: solo se pierde este intercambio
                 # del historial. Se registra sin contenido (datos personales).

@@ -96,6 +96,7 @@ Rellena en `nano` (Ctrl+O guardar, Ctrl+X salir):
 | `POSTGRES_USER` / `POSTGRES_DB` | `kompai` / `kompai` |
 | `POSTGRES_PASSWORD` | El generado arriba. **Solo letras y números** (otros símbolos romperían la URL de conexión) |
 | `DATABASE_URL`, `TEST_DATABASE_URL` | Bórralas o déjalas: en producción la URL la construye `deploy/compose.yml` |
+| `KOMPAI_ACCOUNTS` | Las cuentas y sus móviles (obligatoria): ver «Cuentas y números autorizados» más abajo |
 
 ⚠️ No pegues el `.env` en ningún chat ni lo subas a git (ya está en `.gitignore`).
 
@@ -215,13 +216,48 @@ sleep 15; curl -s https://kompai.aceconnect.es/health; echo
 
 ---
 
+## Cuentas y números autorizados (Hito 11)
+
+Solo responden los números de alguna cuenta. Una cuenta = una persona: uno o varios móviles (comparten datos y conversación) y, si ha dado permiso, su Google Drive. Todo va en **una línea** del `.env`, entre comillas simples:
+
+```
+KOMPAI_ACCOUNTS='{"alex": {"phones": ["346XXXXXXXX"], "google_refresh_token": "...", "drive_root_folder_id": "..."}, "madre": {"phones": ["346YYYYYYYY", "346ZZZZZZZZ"]}}'
+```
+
+- Números **solo con dígitos**, con prefijo de país y sin `+` (como los manda WhatsApp). Si algo está mal escrito, la app no arranca y el log dice qué (`kc logs app`).
+- `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET` siguen siendo líneas propias, comunes a todas las cuentas. `GOOGLE_REFRESH_TOKEN` y `DRIVE_ROOT_FOLDER_ID` sueltas ya no se usan: pasan a la cuenta.
+- Un número que no está en ninguna cuenta no recibe respuesta (en el log: `número no autorizado (…1234)`).
+
+### Pasar de un solo usuario a cuentas (una vez)
+
+Tus datos están guardados con tu número; el código nuevo los busca con el nombre de la cuenta. Por eso Kompai queda **parado** mientras se renombran: si llegara un mensaje antes, se guardaría con `alex` y el renombrado se negaría («ya tiene datos»).
+
+1. Para Kompai (no escribas hasta el paso 5): `kc stop app`
+2. `nano /opt/kompai/.env`: añade `KOMPAI_ACCOUNTS` con tu cuenta (`alex`), tu número, y **mueve** tu `GOOGLE_REFRESH_TOKEN` y `DRIVE_ROOT_FOLDER_ID` dentro de ella como `google_refresh_token` y `drive_root_folder_id`. Borra las dos líneas sueltas.
+3. Código nuevo, sin arrancarlo: `cd /opt/kompai && git pull && kc build app`
+4. Renombra. Primero mira cuántas filas (no cambia nada), luego aplica:
+   ```bash
+   kc run --rm app python -m scripts.rename_account 346XXXXXXXX alex
+   kc run --rm app python -m scripts.rename_account 346XXXXXXXX alex --yes
+   ```
+5. `./deploy/deploy.sh` (migraciones y arranque). Ya puedes escribir: tus tareas y cuadrantes siguen ahí.
+
+### Añadir una persona (p. ej. tu madre)
+
+1. **Drive (en tu PC, no en el VPS):** `uv run python -m scripts.drive_login --account madre`. Abre una ventana de incógnito con la dirección que imprime si hace falta; ella entra con **su** cuenta de Google y da permiso. El script imprime su cuenta en JSON (lleva un token secreto: no lo pegues en ningún chat).
+2. Añade esa cuenta a `KOMPAI_ACCOUNTS` en el `.env` del VPS, con sus móviles en `phones`.
+3. `kc up -d app` (relee el `.env`; no hace falta reconstruir).
+4. **Meta:** mientras la app de Meta esté en desarrollo, añade sus números como destinatarios de prueba (WhatsApp → API Setup → «To» → Manage phone number list).
+
+Para añadir otro móvil a alguien: mételo en su lista `phones` y `kc up -d app`.
+
 ## Google Drive y PDF de los cuadrantes (Hitos 15 y 16)
 
-Opcional: sin estas variables Kompai funciona igual, sin herramientas de Drive ni PDF.
+Opcional: una cuenta sin Drive funciona igual, sin herramientas de Drive ni PDF.
 
-1. En el **ordenador** (no en el VPS) ya ejecutaste `uv run python -m scripts.drive_login`, que dio `GOOGLE_REFRESH_TOKEN` y `DRIVE_ROOT_FOLDER_ID`. Copia las 4 líneas `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN` y `DRIVE_ROOT_FOLDER_ID` de tu `.env` local al del VPS con `nano /opt/kompai/.env` (no las pegues en ningún chat).
-2. `/opt/kompai/deploy/deploy.sh`: la imagen incluye Chromium (~2,2 GB; la primera construcción tarda varios minutos) y la migración 0005.
-3. Comprueba que Drive está activo: `kc exec app python -c "from app.config import get_settings; print(get_settings().drive_enabled)"` → `True`.
+1. `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET` (los del cliente OAuth de Google) en el `.env` del VPS; el permiso de cada persona va en su cuenta (ver arriba).
+2. `/opt/kompai/deploy/deploy.sh`: la imagen incluye Chromium (~2,2 GB; la primera construcción tarda varios minutos).
+3. Comprueba qué cuentas tienen Drive: `kc exec app python -c "from app.config import get_settings; print([n for n, a in get_settings().kompai_accounts.items() if a.has_drive])"`.
 
 ## Uso diario
 

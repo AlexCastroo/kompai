@@ -1,6 +1,6 @@
 # Estado del proyecto (para retomar)
 
-**Última actualización:** 2026-12-12 · Kompai en producción · **Hito 16 hecho** (PDF del cuadrante por empleada con la plantilla de la empresa, editable por el agente; verificado con el Drive real) · Hito 15: Drive por MCP · siguiente: foto del folio (Hito 17) / horas extra
+**Última actualización:** 2026-12-12 · Kompai en producción · **Hito 11 hecho** (cuentas: solo responden sus números; cada persona, varios móviles, sus datos y su Drive) · Hito 16 (PDF del cuadrante por empleada con la plantilla de la empresa, editable por el agente; verificado con el Drive real) · Hito 15: Drive por MCP · siguiente: foto del folio (Hito 17) / horas extra
 
 ## Dónde estamos
 
@@ -17,7 +17,7 @@
 | 8. Candado compartido en PostgreSQL (Fase 4, paso 3) | ⏸️ Aplazado al despliegue (una sola usuaria y un proceso: el candado en memoria basta) |
 | 9. Tareas en el contexto (menos vueltas) | ✅ Hecho (−24 a −30 % de tokens; editar en 2 vueltas, consultar en 1) |
 | 10. Despliegue en el VPS (`kompai.aceconnect.es`) | ✅ En producción (2026-12-08): `/opt/kompai`, número de prueba +1 555-184-6515, token permanente, WABA suscrita a la app |
-| 11. Lista de números autorizados | ⏸️ En pausa (2026-12-10): se retoma cuando la madre esté disponible |
+| 11. Cuentas y números autorizados | ✅ Hecho (2026-12-12): `KOMPAI_ACCOUNTS` en el `.env`; número desconocido ignorado sin IA; datos, conversación y Drive por cuenta (varios móviles por persona); `rename_account` y `drive_login --account` · falta aplicarlo en el VPS · [hitos/11-cuentas.md](hitos/11-cuentas.md) |
 | 12. Notas de voz | ✅ Hecho (2026-12-12): descarga de Meta, ogg→wav con PyAV, `gpt-audio-mini` transcribe, agente igual, respuesta con 🎤 · verificado con OpenAI real (voz sintética) · 204 tests · [hitos/12-notas-de-voz.md](hitos/12-notas-de-voz.md) |
 | 16. PDF de los cuadrantes | ✅ Hecho (2026-12-12): plantilla HTML de la usuaria (Jinja2) → Chromium (Playwright) → Drive `Kompai/<Mes Año>/<Empleada>.pdf`; el agente edita el diseño por trozos con validación y deshacer · importes del código · +~400 tokens · [hitos/16-pdf-cuadrantes.md](hitos/16-pdf-cuadrantes.md) |
 | 15. Google Drive por MCP | ✅ Hecho (2026-12-12): Kompai cliente MCP del servidor oficial (`v1self`, permiso `drive.file`), 5 herramientas, Papelera propia (`trash_file` pide aprobación humana) · verificado con el Drive real · +~440 tokens · [hitos/15-drive-mcp.md](hitos/15-drive-mcp.md) |
@@ -57,10 +57,10 @@ Decisiones tomadas (2026-12-08/10):
 
 ## Pendientes del despliegue
 
-1. Cron de copias diarias (`deploy/README.md`, paso 10) y añadir a la madre como destinataria de prueba.
+1. Cron de copias diarias (`deploy/README.md`, paso 10). Hito 11 en el VPS: `KOMPAI_ACCOUNTS`, `rename_account`, Drive de la madre y sus dos números en Meta.
 2. Actualizaciones de seguridad y reinicio del VPS (Kompai vuelve solo: `restart: unless-stopped`).
 3. Servidor por defecto de Nginx (`00-default`, rechazar accesos por IP): aplazado por la usuaria.
-4. Número propio (SIM/eSIM prepago) → registrar en Meta, publicar la app; antes, la lista de números autorizados.
+4. Número propio (SIM/eSIM prepago) → registrar en Meta, publicar la app (la lista de números autorizados ya está: Hito 11).
 
 ## Fases
 
@@ -73,6 +73,7 @@ Decisiones tomadas (2026-12-08/10):
 
 - [Contexto y memoria](conceptos/contexto-y-memoria.md) y [concurrencia y candados](conceptos/concurrencia-y-candados.md): los conceptos del Hito 5.
 - [Resumen de contexto](conceptos/resumen-de-contexto.md): la alternativa que dejamos para más adelante.
+- Hito 11: [autorización y cuentas](conceptos/autorizacion-y-cuentas.md).
 - Hito 16: [plantillas HTML y PDF](conceptos/plantillas-y-pdf.md).
 - Hito 15: [MCP](conceptos/mcp.md) · [OAuth con Google](conceptos/oauth-google.md).
 - Hito 12: [audio y códecs](conceptos/audio-y-codecs.md) · [modelos multimodales](conceptos/modelos-multimodales.md) · [archivos de WhatsApp](conceptos/archivos-de-whatsapp.md) · [`to_thread`](conceptos/tareas-segundo-plano.md).

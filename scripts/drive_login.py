@@ -15,17 +15,21 @@ Antes, en Google Cloud (https://console.cloud.google.com), con la cuenta que dar
        GOOGLE_CLIENT_ID=...
        GOOGLE_CLIENT_SECRET=...
 
-Después:
-    uv run python -m scripts.drive_login
+Después, para cada cuenta de KOMPAI_ACCOUNTS (Hito 11):
+    uv run python -m scripts.drive_login --account madre
 
-Abre el navegador, das permiso con tu cuenta y el script imprime las dos líneas
-que faltan para el .env (GOOGLE_REFRESH_TOKEN y DRIVE_ROOT_FOLDER_ID). Crea la
-carpeta "Kompai" en tu Drive (si ya existe una creada por Kompai, la reutiliza).
+Abre el navegador: elige la cuenta de Google de ESA persona (mejor en una ventana
+de incógnito, para no dar el permiso con otra cuenta abierta) y da permiso. El
+script imprime la cuenta lista para KOMPAI_ACCOUNTS (con su google_refresh_token y
+su drive_root_folder_id). Crea la carpeta "Kompai" en su Drive (si ya existe una
+creada por Kompai, la reutiliza).
 """
 
+import argparse
 import asyncio
 import base64
 import hashlib
+import json
 import secrets
 import sys
 import webbrowser
@@ -34,7 +38,7 @@ from urllib.parse import parse_qs, urlencode, urlparse
 
 import httpx
 
-from app.config import get_settings
+from app.config import ACCOUNT_NAME, get_settings
 from app.infrastructure.drive_mcp import McpDrive
 from app.infrastructure.google_tokens import TOKEN_URL, GoogleTokens
 
@@ -68,8 +72,16 @@ def _wait_for_code(server: HTTPServer, state: str) -> str:
     return received["code"]
 
 
-async def main() -> None:
+def account_entry(account: str, phones: list[str], refresh_token: str, root_id: str) -> str:
+    """La cuenta en JSON, lista para pegar dentro de KOMPAI_ACCOUNTS (Hito 11)."""
+    entry = {"phones": phones, "google_refresh_token": refresh_token, "drive_root_folder_id": root_id}
+    return json.dumps({account: entry}, ensure_ascii=False)
+
+
+async def main(account: str) -> None:
     sys.stdout.reconfigure(encoding="utf-8")
+    if not ACCOUNT_NAME.fullmatch(account):
+        sys.exit(f"El nombre de cuenta {account!r} no vale: solo a-z, 0-9, - y _ (máximo 32).")
     settings = get_settings()
     if not settings.google_client_id or not settings.google_client_secret:
         sys.exit("Falta GOOGLE_CLIENT_ID o GOOGLE_CLIENT_SECRET en el .env (mira las instrucciones arriba).")
@@ -90,12 +102,15 @@ async def main() -> None:
         "response_type": "code",
         "scope": SCOPE,
         "access_type": "offline",  # para recibir el refresh token
-        "prompt": "consent",  # que lo dé aunque ya se hubiera dado permiso antes
+        # consent: que lo dé aunque ya se hubiera dado permiso antes.
+        # select_account: que Google pregunte con qué cuenta (cada persona, la suya).
+        "prompt": "consent select_account",
         "state": state,
         "code_challenge": challenge,
         "code_challenge_method": "S256",
     })
-    print("Abriendo el navegador para dar permiso a Kompai sobre Drive…")
+    print(f"Abriendo el navegador: permiso de Drive para la cuenta {account!r}.")
+    print("Elige la cuenta de Google de esa persona (mejor en una ventana de incógnito).")
     print(f"Si no se abre, copia esta dirección:\n{url}\n")
     webbrowser.open(url)
     code = await asyncio.to_thread(_wait_for_code, server, state)
@@ -118,11 +133,15 @@ async def main() -> None:
         drive = McpDrive.for_google(GoogleTokens(http, client_id, client_secret, refresh_token))
         root = await drive.ensure_root(ROOT_NAME)
 
-    print("✅ Permiso concedido. Añade estas líneas al .env (y al del VPS):\n")
-    print(f"GOOGLE_REFRESH_TOKEN={refresh_token}")
-    print(f"DRIVE_ROOT_FOLDER_ID={root.id}")
-    print(f"\nCarpeta: {root.url}")
-
+    # Sus móviles, si la cuenta ya está en el .env; si no, hay que ponerlos.
+    current = settings.kompai_accounts.get(account)
+    phones = current.phones if current else ["NUMERO_SIN_+"]
+    print(f"✅ Permiso concedido. En KOMPAI_ACCOUNTS (el .env del VPS), la cuenta {account!r} queda así:")
+    print(account_entry(account, phones, refresh_token, root.id))
+    print("⚠️ Lleva un token secreto: no lo pegues en ningún chat.")
+    print(f"Carpeta: {root.url}")
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    parser = argparse.ArgumentParser(description="Permiso de Google Drive para una cuenta de Kompai.")
+    parser.add_argument("--account", required=True, help="Nombre de la cuenta en KOMPAI_ACCOUNTS (p. ej. madre)")
+    asyncio.run(main(parser.parse_args().account))

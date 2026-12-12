@@ -6,11 +6,13 @@ import httpx
 from fastapi import FastAPI
 from openai import AsyncOpenAI
 
+from app.ai.agent import AccountTools
 from app.ai.cuadrante_tools import CuadranteAccess
 from app.ai.drive_tools import DriveAccess
 from app.api import health, whatsapp_webhook
 from app.application.user_locks import UserLocks
 from app.config import Settings, get_settings
+from app.domain.accounts import AccountDirectory
 from app.infrastructure.cleaning_store import PostgresCleaningStore
 from app.infrastructure.conversation_store import PostgresConversationStore
 from app.infrastructure.db import check_database, make_engine, make_session_factory
@@ -29,18 +31,31 @@ logging.basicConfig(
 for noisy_logger in ("httpx", "httpx2"):  # el SDK de openai usa "httpx2"
     logging.getLogger(noisy_logger).setLevel(logging.WARNING)
 
+logger = logging.getLogger(__name__)
 
-def make_drive_access(settings: Settings, http: httpx.AsyncClient) -> DriveAccess | None:
-    """Drive por MCP (Hito 15), solo si están las cuatro variables de Google."""
-    if not settings.drive_enabled:
-        return None
-    tokens = GoogleTokens(
-        http,
-        settings.google_client_id,
-        settings.google_client_secret.get_secret_value(),
-        settings.google_refresh_token.get_secret_value(),
-    )
-    return DriveAccess(McpDrive.for_google(tokens), settings.drive_root_folder_id)
+
+def make_account_tools(settings: Settings, http: httpx.AsyncClient, cleanings, templates) -> dict[str, AccountTools]:
+    """Drive y PDF de cada cuenta que haya dado permiso (Hitos 11, 15 y 16).
+
+    Cada cuenta, su propio token: los archivos de una persona nunca van al Drive de otra.
+    """
+    accounts = {name: c for name, c in settings.kompai_accounts.items() if c.has_drive}
+    if not accounts:
+        return {}
+    if not settings.google_client_id or not settings.google_client_secret:
+        logger.warning("Hay cuentas con Drive pero falta GOOGLE_CLIENT_ID o GOOGLE_CLIENT_SECRET: sin Drive")
+        return {}
+    tools = {}
+    for name, config in accounts.items():
+        tokens = GoogleTokens(
+            http,
+            settings.google_client_id,
+            settings.google_client_secret.get_secret_value(),
+            config.google_refresh_token.get_secret_value(),
+        )
+        drive = DriveAccess(McpDrive.for_google(tokens), config.drive_root_folder_id)
+        tools[name] = AccountTools(drive=drive, cuadrante=make_cuadrante_access(cleanings, templates, drive))
+    return tools
 
 
 def make_cuadrante_access(cleanings, templates, drive: DriveAccess | None) -> CuadranteAccess | None:
@@ -72,11 +87,10 @@ async def lifespan(app: FastAPI):
         app.state.task_store = PostgresTaskStore(sessions)
         # Cuadrantes de limpieza (Hitos 13-14): el agente ofrece sus herramientas.
         app.state.cleaning_store = PostgresCleaningStore(sessions)
-        # Google Drive por MCP (Hito 15): None si no está configurado.
-        app.state.drive = make_drive_access(settings, http)
-        # Cuadrante en PDF con plantilla editable (Hito 16): None sin Drive.
-        app.state.cuadrante = make_cuadrante_access(
-            app.state.cleaning_store, PostgresTemplateStore(sessions), app.state.drive
+        # Google Drive por MCP (Hito 15) y PDF del cuadrante (Hito 16): uno por
+        # cuenta con permiso de Drive (Hito 11). Las demás funcionan sin ellos.
+        app.state.account_tools = make_account_tools(
+            settings, http, app.state.cleaning_store, PostgresTemplateStore(sessions)
         )
         # Historial en PostgreSQL (Hito 7): se guarda todo; al modelo solo le llegan
         # los recientes (tope de mensajes y reinicio por inactividad).
@@ -87,6 +101,8 @@ async def lifespan(app: FastAPI):
         )
         # Un candado por usuaria, compartido por todas las peticiones.
         app.state.user_locks = UserLocks()
+        # Número → cuenta (Hito 11): solo responden los números de alguna cuenta.
+        app.state.accounts = AccountDirectory.from_settings(settings)
         try:
             yield
         finally:

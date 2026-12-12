@@ -45,7 +45,7 @@ class FakeResponder:
 
 
 def text_message(text: str = "Hola") -> IncomingMessage:
-    return IncomingMessage(message_id="wamid.1", sender="34600111222", type="text", text=text)
+    return IncomingMessage(message_id="wamid.1", sender="34600111222", account="34600111222", type="text", text=text)
 
 
 @pytest.mark.anyio
@@ -71,7 +71,7 @@ async def test_ai_failure_sends_apology():
 @pytest.mark.anyio
 async def test_non_text_message_does_not_call_the_ai():
     sender, responder = FakeSender(), FakeResponder()
-    image = IncomingMessage(message_id="wamid.2", sender="34600111222", type="image")
+    image = IncomingMessage(message_id="wamid.2", sender="34600111222", account="34600111222", type="image")
 
     await handle_message(image, sender, responder, UserLocks(), FakeListener())
 
@@ -109,8 +109,10 @@ class SlowResponder:
         pass
 
 
-def msg(text: str, sender: str = "34600111222") -> IncomingMessage:
-    return IncomingMessage(message_id=f"wamid.{text}", sender=sender, type="text", text=text)
+def msg(text: str, sender: str = "34600111222", account: str | None = None) -> IncomingMessage:
+    return IncomingMessage(
+        message_id=f"wamid.{text}", sender=sender, account=account or sender, type="text", text=text
+    )
 
 
 @pytest.mark.anyio
@@ -185,7 +187,7 @@ async def test_apology_is_not_remembered():
 @pytest.mark.anyio
 async def test_non_text_message_is_not_remembered():
     responder = FakeResponder()
-    audio = IncomingMessage(message_id="wamid.3", sender="34600111222", type="audio")
+    audio = IncomingMessage(message_id="wamid.3", sender="34600111222", account="34600111222", type="audio")
 
     await handle_message(audio, FakeSender(), responder, UserLocks())
 
@@ -229,7 +231,7 @@ class FakeListener:
 
 
 def voice_message() -> IncomingMessage:
-    return IncomingMessage(message_id="wamid.3", sender="34600111222", type="audio", media_id="MEDIA_ID")
+    return IncomingMessage(message_id="wamid.3", sender="34600111222", account="34600111222", type="audio", media_id="MEDIA_ID")
 
 
 @pytest.mark.anyio
@@ -317,3 +319,31 @@ async def test_ai_failure_after_voice_note_shows_what_was_heard_and_apologises()
 
     assert sender.sent == [("34600111222", f"🎤 «Hola»\n\n{APOLOGY_MESSAGE}")]
     assert responder.remembered == []
+
+
+# --- Cuentas (Hito 11): datos por cuenta, respuesta al móvil que escribió ---
+
+
+@pytest.mark.anyio
+async def test_data_goes_to_the_account_and_reply_to_the_phone():
+    sender, responder = FakeSender(), FakeResponder()
+
+    await handle_message(msg("hola", sender="34622222222", account="madre"), sender, responder, UserLocks())
+
+    assert responder.received == [("madre", "hola")]
+    assert responder.remembered[0][0] == "madre"
+    assert sender.sent[0][0] == "34622222222"
+
+
+@pytest.mark.anyio
+async def test_two_phones_of_one_account_share_the_lock():
+    # Sus dos móviles casi a la vez: el segundo espera al primero (comparten historial).
+    sender, responder, locks = FakeSender(), SlowResponder(), UserLocks()
+
+    await asyncio.gather(
+        handle_message(msg("uno", sender="34611111111", account="madre"), sender, responder, locks),
+        handle_message(msg("dos", sender="34622222222", account="madre"), sender, responder, locks),
+    )
+
+    assert responder.events == ["empieza uno", "termina uno", "empieza dos", "termina dos"]
+    assert [to for to, _ in sender.sent] == ["34611111111", "34622222222"]

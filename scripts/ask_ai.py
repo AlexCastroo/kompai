@@ -8,6 +8,7 @@ Uso:
     uv run python -m scripts.ask_ai                                # modo conversación
     uv run python -m scripts.ask_ai --show-prompt "Hola"           # ver el system prompt
     uv run python -m scripts.ask_ai --cuadrantes                   # con los cuadrantes (Hito 14)
+    uv run python -m scripts.ask_ai --drive                        # con Google Drive (Hito 15)
 
 Con --cuadrantes, el agente tiene también las herramientas de los cuadrantes y
 los guarda en la base de DESARROLLO (DATABASE_URL del .env, usuaria "terminal").
@@ -20,6 +21,7 @@ tras HISTORY_IDLE_HOURS sin escribir, igual que en el servidor.
 """
 
 import argparse
+import httpx
 import asyncio
 import logging
 from datetime import datetime, timedelta
@@ -30,6 +32,7 @@ from openai import AsyncOpenAI
 from app.ai.agent import Agent
 from app.ai.prompts import build_instructions
 from app.config import get_settings
+from app.main import make_drive_access
 from app.infrastructure.cleaning_store import PostgresCleaningStore
 from app.infrastructure.db import make_engine, make_session_factory
 from app.infrastructure.conversation_store import InMemoryConversationStore
@@ -38,13 +41,13 @@ from app.infrastructure.task_store import InMemoryTaskStore
 LOCAL_USER = "terminal"  # user_id para las pruebas desde la terminal
 
 
-async def main(text: str | None, show_prompt: bool, cuadrantes: bool = False) -> None:
+async def main(text: str | None, show_prompt: bool, cuadrantes: bool = False, drive: bool = False) -> None:
     settings = get_settings()
 
     if show_prompt:
         print("=== SYSTEM PROMPT ===")
         now = datetime.now(ZoneInfo(settings.timezone))
-        print(build_instructions(now, [], with_cleanings=cuadrantes))  # sin tareas: solo el prompt base
+        print(build_instructions(now, [], with_cleanings=cuadrantes, with_drive=drive))  # sin tareas: solo el prompt base
         print()
 
     # Cuadrantes (Hito 14): en la base de desarrollo, no en memoria.
@@ -56,7 +59,9 @@ async def main(text: str | None, show_prompt: bool, cuadrantes: bool = False) ->
         max_messages=settings.history_max_messages,
         idle=timedelta(hours=settings.history_idle_hours),
     )
-    async with AsyncOpenAI(
+    if drive and not settings.drive_enabled:
+        raise SystemExit("Drive no está configurado: ejecuta antes scripts/drive_login.py y completa el .env")
+    async with httpx.AsyncClient(timeout=30) as http, AsyncOpenAI(
         api_key=settings.openai_api_key.get_secret_value(),
         timeout=settings.openai_timeout_seconds,
         max_retries=2,
@@ -70,6 +75,7 @@ async def main(text: str | None, show_prompt: bool, cuadrantes: bool = False) ->
             max_output_tokens=settings.openai_max_output_tokens,
             reasoning_effort=settings.openai_reasoning_effort,
             cleanings=cleanings,
+            drive=make_drive_access(settings, http) if drive else None,  # Hito 15
         )
 
         async def ask(message: str) -> None:
@@ -115,10 +121,11 @@ if __name__ == "__main__":
     parser.add_argument(
         "--cuadrantes", action="store_true", help="Con las herramientas de los cuadrantes (base de desarrollo)"
     )
+    parser.add_argument("--drive", action="store_true", help="Con las herramientas de Google Drive (Hito 15)")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="LOG: %(message)s")
     for noisy in ("httpx", "httpx2"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
-    asyncio.run(main(args.text, args.show_prompt, args.cuadrantes))
+    asyncio.run(main(args.text, args.show_prompt, args.cuadrantes, args.drive))

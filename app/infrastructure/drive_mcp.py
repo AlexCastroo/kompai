@@ -82,6 +82,19 @@ class McpDrive:
             "title": name, "contentMimeType": FOLDER_MIME, "parentId": parent_id,
         }))
 
+    async def ensure_root(self, name: str) -> DriveItem:
+        """La carpeta raíz de Kompai en "Mi unidad" (scripts/drive_login.py).
+
+        Con drive.file solo se ven las carpetas que creó Kompai: si ya hay una con
+        ese nombre, es la suya y se reutiliza.
+        """
+        found = await self._search(
+            f"title = {_quote(name)} and mimeType = {_quote(FOLDER_MIME)} and trashed = false"
+        )
+        if found:
+            return found[0]
+        return _item(await self._call("create_file", {"title": name, "contentMimeType": FOLDER_MIME}))
+
     async def search(self, text: str, root_id: str) -> list[DriveItem]:
         # "in ancestors": solo lo que cuelga de la carpeta de Kompai, a cualquier profundidad.
         return await self._search(

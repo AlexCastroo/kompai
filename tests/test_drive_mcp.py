@@ -120,3 +120,16 @@ async def test_mcp_error_becomes_drive_error():
 
     with pytest.raises(DriveError):
         await drive_for(server).trash("F1")
+
+
+@pytest.mark.anyio
+async def test_ensure_root_creates_then_reuses_top_folder():
+    server, files = make_fake_drive()
+    del files[ROOT]  # Drive recién autorizado: aún no hay carpeta de Kompai
+    drive = drive_for(server)
+
+    first = await drive.ensure_root("Kompai")
+    second = await drive.ensure_root("Kompai")
+
+    assert first.id == second.id and first.is_folder
+    assert files[first.id]["parentId"] is None  # en "Mi unidad", sin carpeta padre

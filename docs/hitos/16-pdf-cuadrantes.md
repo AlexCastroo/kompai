@@ -32,7 +32,8 @@ Diseño: [../superpowers/specs/2026-12-12-pdf-cuadrantes-design.md](../superpowe
 | **Logo aparte** (`templates/logo.png`) | Eran 20 de los 25 KB: el modelo no lo ve al editar |
 | **V/SEM = veces por semana**; **IMPORTE = total del mes del edificio**, solo en la primera fila; en las demás `*` (usuaria) | Sumar la columna no cobra dos veces |
 | **La cuota mensual va en el IMPORTE de su edificio** (usuaria) | Observaciones queda vacía |
-| Cada día muestra al menos 6 filas delimitadas | Como el boceto aprobado; con más, filas más bajas |
+| **Filas de edificio grandes** (≥ 5,8 mm, el doble que al principio; 9 pt): mínimo 4 por día; con 5–6, más bajas (usuaria) | Los edificios son lo más importante del cuadrante |
+| **Otros trabajos y horas extra: 1 fila baja** que crece con cada trabajo (usuaria) | Son excepcionales; el espacio libre va a la planificación |
 | Edición por trozos (buscar y reemplazar) | Menos tokens y menos riesgo que reescribir el HTML entero |
 | Horas extra vacías | No se guardan hoy; hito aparte |
 
@@ -55,6 +56,14 @@ También en Docker: la imagen genera el PDF (1 página) con el usuario sin privi
 - Un PDF tarda **~3–6 s** (Chromium + 3–4 llamadas MCP).
 - La imagen Docker pasa a **2,16 GB** (Chromium y sus librerías).
 
+## Revisión independiente
+
+No estaba lista para fusionar; cuatro arreglos (cada uno con su test, que fallaba antes):
+- **Crítico — inyección en la plantilla:** el modelo edita la plantilla, y Jinja2 normal deja ejecutar Python del servidor (`{{ lipsum.__globals__['os'].popen(...) }}`): un texto malicioso leído de Drive podría haber hecho que el agente sacara las claves. Ahora: **`SandboxedEnvironment`**, render fuera del bucle de eventos y tope de 50.000 caracteres.
+- **JavaScript en Chromium:** un `<script>` podía enviar datos por WebSocket (`page.route` no los ve). Ahora: Chromium **sin JavaScript**.
+- **"Maria" no encontraba a "María":** el cuadrante compara nombres igual que el almacén (sin tildes).
+- **Edificio con cuota y limpiezas extra:** la fila mostraba solo la cuota; ahora la suma.
+
 ## Problemas encontrados
 
 - **`libatomic.so.1` no encontrada** al construir la imagen: el Node que trae Playwright la necesita y la imagen *slim* no la tiene → `apt-get install libatomic1`.
@@ -64,6 +73,9 @@ También en Docker: la imagen genera el PDF (1 página) con el usuario sin privi
 
 - Horas extra (cómo se guardan).
 - Nombres muy largos se cortan con "…" en su fila.
+- El PDF viejo va a la Papelera antes de subir el nuevo: si la subida falla, la carpeta queda sin PDF.
+- La comprobación de "está el total" busca texto en el HTML (un comentario la engañaría).
+- Un Chromium por PDF (memoria del VPS si coinciden varios).
 
 ## Archivos
 

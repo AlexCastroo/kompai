@@ -17,6 +17,10 @@ Separar **diseño** (la plantilla) de **datos** (el código) permite que el dise
 - **`autoescape=True`:** si un nombre es `Sol & <b>Luna</b>`, sale como texto (`&amp; &lt;b&gt;`), no como HTML. Sin esto, un nombre podría romper el diseño o meter código.
 - **`StrictUndefined`:** un hueco con un nombre que no existe (`{{ totla }}`) es un **error**, no un hueco en blanco silencioso. Así una edición equivocada se detecta antes de guardarla.
 
+## Plantilla editable por el modelo = plantilla no fiable
+
+Jinja2 normal deja llegar a Python desde la plantilla (`{{ lipsum.__globals__['os'] }}`): es la inyección de plantillas (**SSTI**). Si quien edita es un modelo, un texto malicioso que lea (de Drive, de un mensaje) podría hacerle escribir eso. Por eso Kompai usa **`SandboxedEnvironment`**: bloquea los atributos internos (`__globals__`, `__class__`…) y limita `range()`. Y Chromium se lanza **sin JavaScript**.
+
 ## HTML → PDF: por qué Chromium
 
 Para pasar el HTML a PDF hace falta algo que entienda HTML y CSS:

@@ -60,10 +60,21 @@ Agente (`uv run python -m scripts.ask_ai --drive`):
 
 **Coste:** ~1.280 tokens de entrada en la 1.ª vuelta con Drive (sin cuadrantes) frente a ~840 sin herramientas extra: **+~440 tokens por llamada**. Cada acción de Drive tarda 1,5–5 s (la papelera hace 3 llamadas MCP).
 
+## Revisión independiente
+
+Lista para fusionar tras dos arreglos:
+- **401 del servidor MCP = permiso perdido:** el SDK de `mcp` convierte el 401 en un error genérico, así que con el permiso quitado Kompai decía "Drive no responde" hasta una hora. Ahora un *event hook* de `httpx2` ve el 401, descarta el token (`GoogleTokens.invalidate`) y responde "He perdido el acceso a Drive…".
+- **`drive_trash` ya no dice "No existe" ante cualquier fallo:** solo cuando Google responde con error de herramienta (`DriveToolError`); sin red o sin permiso, sale el mensaje correcto.
+
 ## Pendientes menores
 
 - Un emoji en un `.txt` vuelve estropeado al leerlo (`read_file_content`), incluso con `charset=utf-8`. No afecta a los PDF.
 - Una vez, una llamada dio "Drive no responde" y al repetirla funcionó: sin reintentos automáticos de momento.
+- `drive_read` devuelve el texto completo (un PDF enorme gastaría muchos tokens); las búsquedas devuelven como máximo 100 resultados.
+- Sin test del camino de aprobación (elicitation) con el servidor falso, ni de nombres con barra invertida.
+- Si alguien pusiera `LOG_LEVEL=DEBUG`, el logger de `mcp` escribiría el contenido de los mensajes.
+- Los scripts importan `app.main` (configura el log del servidor).
+- **Seguridad (previo, Hito 11):** sin lista de números autorizados, cualquiera que escriba al WhatsApp podría usar Drive cuando la app de Meta se publique.
 
 ## Archivos
 

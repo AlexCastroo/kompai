@@ -10,7 +10,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.domain.drive import DriveError, DriveItem
+from app.domain.drive import DriveItem, DriveToolError
 
 
 @dataclass
@@ -144,7 +144,9 @@ async def _trash(args: FileArgs, user_id: str, drive: DriveAccess) -> dict:
         return {"ok": False, "error": "La carpeta Kompai no se puede mandar a la papelera."}
     try:
         item = await drive.store.metadata(args.file_id)
-    except DriveError:
+    except DriveToolError:
+        # Solo si Google dice que no lo encuentra; sin red o sin permiso, el error sigue
+        # su camino (execute_tool da el mensaje correcto).
         return {"ok": False, "error": f"No existe ningún archivo o carpeta con id {args.file_id}"}
     bin_ = await drive.store.create_folder(BIN_NAME, drive.root_id)  # la crea la primera vez
     if args.file_id == bin_.id:

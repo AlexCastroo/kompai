@@ -103,3 +103,14 @@ async def test_token_is_not_logged(caplog):
 
     assert "A1" not in caplog.text
     assert "REFRESH-SECRETO" not in caplog.text
+
+
+@pytest.mark.anyio
+async def test_invalidate_forces_a_new_token():
+    handler, sent = issuing("A1", "A2")
+    tokens = make_tokens(handler)
+
+    assert await tokens.access_token() == "A1"
+    tokens.invalidate()
+    assert await tokens.access_token() == "A2"
+    assert len(sent) == 2

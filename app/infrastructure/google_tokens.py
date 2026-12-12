@@ -48,6 +48,10 @@ class GoogleTokens:
                 await self._refresh()
             return self._token
 
+    def invalidate(self) -> None:
+        """Descarta el token guardado (Google lo rechazó): el siguiente se pide nuevo."""
+        self._token = None
+
     async def _refresh(self) -> None:
         response = await self._http.post(TOKEN_URL, data=self._form)
         if response.status_code in (400, 401) and _error_code(response) in ("invalid_grant", "invalid_client"):

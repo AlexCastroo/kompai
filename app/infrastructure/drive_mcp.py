@@ -18,7 +18,7 @@ import httpx2
 from mcp import Client, types
 from mcp.client.streamable_http import streamable_http_client
 
-from app.domain.drive import DriveApprovalRequired, DriveAuthError, DriveError, DriveItem
+from app.domain.drive import DriveApprovalRequired, DriveAuthError, DriveError, DriveItem, DriveToolError
 from app.infrastructure.google_tokens import GoogleTokens
 
 logger = logging.getLogger(__name__)
@@ -50,14 +50,38 @@ class McpDrive:
         self._connect = connect
 
     @classmethod
-    def for_google(cls, tokens: GoogleTokens) -> "McpDrive":
+    def for_google(
+        cls, tokens: GoogleTokens, transport: httpx2.AsyncBaseTransport | None = None
+    ) -> "McpDrive":
+        """transport: solo para los tests (respuestas HTTP simuladas)."""
+
         @asynccontextmanager
         async def connect() -> AsyncIterator[Any]:
             token = await tokens.access_token()
+            rejected = False
+
+            async def watch(response: httpx2.Response) -> None:
+                # El SDK de mcp convierte un 401 en un error genérico: lo vemos aquí.
+                nonlocal rejected
+                if response.status_code == 401:
+                    rejected = True
+
             async with httpx2.AsyncClient(
-                headers={"Authorization": f"Bearer {token}"}, timeout=30.0
+                headers={"Authorization": f"Bearer {token}"},
+                timeout=30.0,
+                event_hooks={"response": [watch]},
+                transport=transport,
             ) as http:
-                yield streamable_http_client(DRIVE_MCP_URL, http_client=http)
+                try:
+                    yield streamable_http_client(DRIVE_MCP_URL, http_client=http)
+                except BaseException:
+                    if rejected:
+                        # Permiso quitado o token muerto: se descarta y la próxima
+                        # llamada pide otro (o recibe invalid_grant → permiso perdido).
+                        tokens.invalidate()
+                        logger.error("Drive MCP rechazó el token (401)")
+                        raise DriveAuthError("Google rechazó el acceso a Drive") from None
+                    raise
 
         return cls(connect)
 
@@ -150,8 +174,6 @@ class McpDrive:
         except Exception as exc:
             # Solo el tipo de error: el mensaje podría llevar nombres de archivos.
             logger.error("Drive MCP %s falló: %s", name, type(exc).__name__)
-            if _is_auth_failure(exc):
-                raise DriveAuthError("Google rechazó el acceso a Drive") from exc
             raise DriveError("Drive no responde ahora mismo") from exc
 
         if approval_asked:
@@ -159,29 +181,7 @@ class McpDrive:
         text = next((b.text for b in result.content if isinstance(b, types.TextContent)), "")
         if result.is_error:
             logger.warning("Drive MCP %s devolvió un error", name)
-            raise DriveError(text or "Drive devolvió un error")
+            raise DriveToolError(text or "Drive devolvió un error")
         if isinstance(result.structured_content, dict):
             return result.structured_content
         return json.loads(text) if text.strip() else {}
-
-
-def _is_auth_failure(exc: BaseException) -> bool:
-    """401/403 del servidor MCP (token caducado o cliente no marcado como agente)."""
-    for error in _chain(exc):
-        response = getattr(error, "response", None)
-        if getattr(response, "status_code", None) in (401, 403):
-            return True
-    return False
-
-
-def _chain(exc: BaseException):
-    """La excepción, sus causas y las de los grupos de excepciones (anyio)."""
-    seen, pending = set(), [exc]
-    while pending:
-        error = pending.pop()
-        if id(error) in seen:
-            continue
-        seen.add(id(error))
-        yield error
-        pending.extend(getattr(error, "exceptions", ()))
-        pending.extend(e for e in (error.__cause__, error.__context__) if e)

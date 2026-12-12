@@ -7,6 +7,10 @@ class DriveError(Exception):
     """Drive no pudo hacer lo pedido (el mensaje se puede enseñar al modelo)."""
 
 
+class DriveToolError(DriveError):
+    """La herramienta de Google respondió con un error (p. ej. el archivo no existe)."""
+
+
 class DriveAuthError(DriveError):
     """Se perdió el permiso de Google (refresh token revocado o caducado)."""
 

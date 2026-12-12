@@ -113,6 +113,23 @@ class FailingStore:
     async def list_folder(self, folder_id):
         raise self.error
 
+    async def metadata(self, file_id):
+        raise self.error
+
+
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        (DriveAuthError("x"), "He perdido el acceso a Drive; hay que volver a dar permiso."),
+        (DriveError("Drive no responde ahora mismo"), "Drive no responde ahora mismo"),
+    ],
+)
+async def test_trash_does_not_say_missing_when_drive_fails(error, message):
+    # Revisión del Hito 15: sin red o sin permiso, decía "No existe ningún archivo".
+    result = await call(DriveAccess(FailingStore(error), ROOT), "drive_trash", {"file_id": "F1"})
+
+    assert result == {"ok": False, "error": message}
+
 
 @pytest.mark.parametrize(
     ("error", "message"),

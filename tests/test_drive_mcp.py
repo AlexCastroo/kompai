@@ -137,3 +137,56 @@ async def test_ensure_root_creates_then_reuses_top_folder():
 
     assert first.id == second.id and first.is_folder
     assert files[first.id]["parentId"] is None  # en "Mi unidad", sin carpeta padre
+
+
+# --- Revisión del Hito 15: errores HTTP reales del servidor de Google ---
+
+import httpx2  # noqa: E402
+
+from app.domain.drive import DriveAuthError  # noqa: E402
+
+
+class StubTokens:
+    def __init__(self):
+        self.invalidated = 0
+
+    async def access_token(self) -> str:
+        return "TOKEN"
+
+    def invalidate(self) -> None:
+        self.invalidated += 1
+
+
+@pytest.mark.anyio
+async def test_http_401_from_mcp_server_is_auth_error_and_drops_the_token():
+    # El SDK de mcp convierte el 401 en un error genérico: sin esto, con el permiso
+    # quitado, Kompai decía "Drive no responde" durante hasta una hora.
+    tokens = StubTokens()
+    transport = httpx2.MockTransport(lambda request: httpx2.Response(401, json={"error": "invalid_token"}))
+    drive = McpDrive.for_google(tokens, transport=transport)
+
+    with pytest.raises(DriveAuthError):
+        await drive.list_folder("ROOT")
+    assert tokens.invalidated == 1  # la próxima llamada pide un token nuevo
+
+
+@pytest.mark.anyio
+async def test_network_failure_is_not_an_auth_error():
+    def down(request):
+        raise httpx2.ConnectError("sin red")
+
+    drive = McpDrive.for_google(StubTokens(), transport=httpx2.MockTransport(down))
+
+    with pytest.raises(DriveError) as info:
+        await drive.list_folder("ROOT")
+    assert not isinstance(info.value, DriveAuthError)
+
+
+@pytest.mark.anyio
+async def test_tool_error_is_drive_tool_error():
+    from app.domain.drive import DriveToolError
+
+    server, _ = make_fake_drive(fail={"get_file_metadata": "File not found"})
+
+    with pytest.raises(DriveToolError):
+        await drive_for(server).metadata("X")

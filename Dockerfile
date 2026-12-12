@@ -20,11 +20,18 @@ WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 
+# Chromium para convertir el cuadrante HTML → PDF (Hito 16). Con sus librerías del
+# sistema (--with-deps) y en una ruta común, para que lo use el usuario sin privilegios.
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+# libatomic1: la necesita el Node que trae Playwright (no viene en la imagen slim).
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1     && uv run --no-sync playwright install --with-deps chromium     && rm -rf /var/lib/apt/lists/*
+
 # 2. El código.
 COPY app ./app
 COPY migrations ./migrations
 COPY alembic.ini ./
 COPY scripts ./scripts
+COPY templates ./templates
 
 # Usuario sin privilegios: si alguien encontrara un fallo en la app, no sería root.
 RUN useradd --create-home --uid 10001 kompai

@@ -1,6 +1,6 @@
 # Estado del proyecto (para retomar)
 
-**Última actualización:** 2026-12-12 · Kompai en producción · **Hito 15 hecho** (Google Drive por MCP: carpetas, archivos, búsqueda, lectura y Papelera de Kompai; verificado con el Drive real) · siguiente: PDF de los cuadrantes (Hito 16) / foto del folio (Hito 17)
+**Última actualización:** 2026-12-12 · Kompai en producción · **Hito 16 hecho** (PDF del cuadrante por empleada con la plantilla de la empresa, editable por el agente; verificado con el Drive real) · Hito 15: Drive por MCP · siguiente: foto del folio (Hito 17) / horas extra
 
 ## Dónde estamos
 
@@ -19,6 +19,7 @@
 | 10. Despliegue en el VPS (`kompai.aceconnect.es`) | ✅ En producción (2026-12-08): `/opt/kompai`, número de prueba +1 555-184-6515, token permanente, WABA suscrita a la app |
 | 11. Lista de números autorizados | ⏸️ En pausa (2026-12-10): se retoma cuando la madre esté disponible |
 | 12. Notas de voz | ✅ Hecho (2026-12-12): descarga de Meta, ogg→wav con PyAV, `gpt-audio-mini` transcribe, agente igual, respuesta con 🎤 · verificado con OpenAI real (voz sintética) · 204 tests · [hitos/12-notas-de-voz.md](hitos/12-notas-de-voz.md) |
+| 16. PDF de los cuadrantes | ✅ Hecho (2026-12-12): plantilla HTML de la usuaria (Jinja2) → Chromium (Playwright) → Drive `Kompai/<Mes Año>/<Empleada>.pdf`; el agente edita el diseño por trozos con validación y deshacer · importes del código · +~400 tokens · [hitos/16-pdf-cuadrantes.md](hitos/16-pdf-cuadrantes.md) |
 | 15. Google Drive por MCP | ✅ Hecho (2026-12-12): Kompai cliente MCP del servidor oficial (`v1self`, permiso `drive.file`), 5 herramientas, Papelera propia (`trash_file` pide aprobación humana) · verificado con el Drive real · +~440 tokens · [hitos/15-drive-mcp.md](hitos/15-drive-mcp.md) |
 | 13. Base de datos de los cuadrantes | ✅ Hecho (2026-12-10): 5 tablas (migración `0003`), guardado de un mes en bloque por nombres, total mensual en SQL · [hitos/13-base-de-datos-cuadrantes.md](hitos/13-base-de-datos-cuadrantes.md) |
 | 14. Herramientas de los cuadrantes | ✅ Hecho (2026-12-10): 7 herramientas, guardar sin confirmar, calendario en el prompt, nombres sin tildes, migración `0004` · verificado con OpenAI real · 187 tests · +1.200 tokens por llamada · [hitos/14-herramientas-cuadrantes.md](hitos/14-herramientas-cuadrantes.md) |
@@ -72,6 +73,7 @@ Decisiones tomadas (2026-12-08/10):
 
 - [Contexto y memoria](conceptos/contexto-y-memoria.md) y [concurrencia y candados](conceptos/concurrencia-y-candados.md): los conceptos del Hito 5.
 - [Resumen de contexto](conceptos/resumen-de-contexto.md): la alternativa que dejamos para más adelante.
+- Hito 16: [plantillas HTML y PDF](conceptos/plantillas-y-pdf.md).
 - Hito 15: [MCP](conceptos/mcp.md) · [OAuth con Google](conceptos/oauth-google.md).
 - Hito 12: [audio y códecs](conceptos/audio-y-codecs.md) · [modelos multimodales](conceptos/modelos-multimodales.md) · [archivos de WhatsApp](conceptos/archivos-de-whatsapp.md) · [`to_thread`](conceptos/tareas-segundo-plano.md).
 - Código, por orden de lectura: `app/infrastructure/conversation_store.py` → `app/application/user_locks.py` → `app/application/handle_message.py` → `app/ai/agent.py`.

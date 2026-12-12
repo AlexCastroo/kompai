@@ -43,8 +43,12 @@ async def test_voice_note_is_downloaded_converted_and_transcribed(make_ogg):
     request = openai.requests[0]
     assert request["model"] == "gpt-audio-mini"
     assert request["modalities"] == ["text"]  # que responda con texto, no con voz
+    # La orden de transcribir va TAMBIÉN junto al audio: solo en el mensaje de
+    # sistema, el modelo a veces respondía a la pregunta del audio en vez de
+    # transcribirla (prueba real: "¿Qué tareas tengo para mañana?").
+    order, audio = request["messages"][-1]["content"]
+    assert order["type"] == "text" and "No respondas" in order["text"]
     # El audio va como wav en base64 (los modelos de audio no aceptan ogg).
-    audio = request["messages"][-1]["content"][0]
     assert audio["type"] == "input_audio"
     assert audio["input_audio"]["format"] == "wav"
     assert base64.b64decode(audio["input_audio"]["data"])[:4] == b"RIFF"

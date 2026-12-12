@@ -62,7 +62,7 @@ async def main(text: str | None, show_prompt: bool, cuadrantes: bool = False, dr
         max_messages=settings.history_max_messages,
         idle=timedelta(hours=settings.history_idle_hours),
     )
-    if drive and not settings.drive_enabled:
+    if drive and not any(a.has_drive for a in settings.kompai_accounts.values()):
         raise SystemExit("Drive no está configurado: ejecuta antes scripts/drive_login.py y completa el .env")
     async with httpx.AsyncClient(timeout=30) as http, AsyncOpenAI(
         api_key=settings.openai_api_key.get_secret_value(),

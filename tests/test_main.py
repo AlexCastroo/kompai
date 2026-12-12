@@ -11,34 +11,6 @@ def test_api_docs_are_available_in_development():
     assert api_docs_settings("development") == {}
 
 
-def test_drive_is_off_without_credentials():
-    import httpx
-
-    from app.config import Settings
-    from app.main import make_drive_access
-
-    assert make_drive_access(Settings(_env_file=None, google_client_id=None), httpx.AsyncClient()) is None
-
-
-def test_drive_is_on_with_credentials():
-    import httpx
-
-    from app.config import Settings
-    from app.main import make_drive_access
-
-    settings = Settings(
-        _env_file=None,
-        google_client_id="cid",
-        google_client_secret="secret",
-        google_refresh_token="refresh",
-        drive_root_folder_id="ROOT",
-    )
-
-    access = make_drive_access(settings, httpx.AsyncClient())
-
-    assert access is not None and access.root_id == "ROOT"
-
-
 def test_cuadrante_needs_drive():
     from app.ai.drive_tools import DriveAccess
     from app.main import make_cuadrante_access

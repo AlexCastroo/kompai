@@ -31,16 +31,8 @@ for noisy_logger in ("httpx", "httpx2"):  # el SDK de openai usa "httpx2"
 
 
 def make_drive_access(settings: Settings, http: httpx.AsyncClient) -> DriveAccess | None:
-    """Drive por MCP (Hito 15), solo si están las cuatro variables de Google."""
-    if not settings.drive_enabled:
-        return None
-    tokens = GoogleTokens(
-        http,
-        settings.google_client_id,
-        settings.google_client_secret.get_secret_value(),
-        settings.google_refresh_token.get_secret_value(),
-    )
-    return DriveAccess(McpDrive.for_google(tokens), settings.drive_root_folder_id)
+    """Provisional (Hito 11, tarea 1): el Drive pasa a ser por cuenta en la tarea 3."""
+    return None
 
 
 def make_cuadrante_access(cleanings, templates, drive: DriveAccess | None) -> CuadranteAccess | None:

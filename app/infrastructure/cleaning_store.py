@@ -12,7 +12,6 @@ Nunca se registran en el log (llevan nombres e importes).
 Ver docs/superpowers/specs/2026-12-10-base-de-datos-cuadrantes-design.md
 """
 
-import unicodedata
 from datetime import date
 from decimal import Decimal
 
@@ -37,6 +36,7 @@ from app.domain.cleanings import (
     NoteView,
     PayMode,
     SaveResult,
+    name_key,
 )
 from app.infrastructure.db import (
     BuildingRow,
@@ -366,16 +366,7 @@ def _sum_by_employee(table, user_id: str, month: date):
 # --- Nombres ---
 
 
-def _key(name: str) -> str:
-    """Clave para comparar nombres: sin mayúsculas ni espacios al principio/final.
-
-    Se compara SIEMPRE en Python (alta y guardado), nunca con lower() de Postgres:
-    los dos pasan algunas letras a minúsculas de forma distinta ("İ").
-    También sin tildes: "Maria" y "María" son la misma persona (si no, una
-    falta de tilde crearía una segunda empleada y partiría sus cuentas).
-    """
-    decomposed = unicodedata.normalize("NFKD", name.strip().lower())
-    return "".join(c for c in decomposed if not unicodedata.combining(c))
+_key = name_key  # vive en el dominio: el cuadrante PDF compara igual (Hito 16)
 
 
 def _clean_name(name: str) -> str:

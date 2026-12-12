@@ -71,8 +71,19 @@ DRIVE_RULES = """También trabajas con Google Drive mediante sus herramientas (d
 - Si te piden el enlace de algo, da su url."""
 
 
+CUADRANTE_RULES = """Cuadrantes en PDF (cuadrante_pdf, plantilla_ver, plantilla_editar, plantilla_deshacer):
+- Para cualquier PDF de un cuadrante usa cuadrante_pdf: uno por empleada. Si piden "los cuadrantes de enero", haz uno por cada empleada con datos ese mes.
+- No inventes ni calcules importes: salen de lo guardado. Después, da el enlace del PDF.
+- Solo cambia el diseño si te lo piden: primero plantilla_ver, luego cambios pequeños con plantilla_editar (trozos exactos del HTML), y di qué has cambiado. Si falla, explica el motivo.
+- "Deshaz el cambio de diseño" → plantilla_deshacer."""
+
+
 def build_instructions(
-    moment: datetime, pending: list[Task], with_cleanings: bool = False, with_drive: bool = False
+    moment: datetime,
+    pending: list[Task],
+    with_cleanings: bool = False,
+    with_drive: bool = False,
+    with_cuadrante: bool = False,
 ) -> str:
     """System prompt con la fecha, la hora y las tareas pendientes (Hito 9).
 
@@ -92,6 +103,8 @@ def build_instructions(
         sections += [CLEANING_RULES, calendar_section(moment)]
     if with_drive:
         sections.append(DRIVE_RULES)
+    if with_cuadrante:
+        sections.append(CUADRANTE_RULES)
     sections.append(_pending_section(pending))
     return "\n\n".join(sections)
 

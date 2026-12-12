@@ -6,6 +6,7 @@ import httpx
 from fastapi import FastAPI
 from openai import AsyncOpenAI
 
+from app.ai.cuadrante_tools import CuadranteAccess
 from app.ai.drive_tools import DriveAccess
 from app.api import health, whatsapp_webhook
 from app.application.user_locks import UserLocks
@@ -14,6 +15,7 @@ from app.infrastructure.cleaning_store import PostgresCleaningStore
 from app.infrastructure.conversation_store import PostgresConversationStore
 from app.infrastructure.db import check_database, make_engine, make_session_factory
 from app.infrastructure.drive_mcp import McpDrive
+from app.infrastructure.template_store import PostgresTemplateStore
 from app.infrastructure.google_tokens import GoogleTokens
 from app.infrastructure.task_store import PostgresTaskStore
 
@@ -41,6 +43,13 @@ def make_drive_access(settings: Settings, http: httpx.AsyncClient) -> DriveAcces
     return DriveAccess(McpDrive.for_google(tokens), settings.drive_root_folder_id)
 
 
+def make_cuadrante_access(cleanings, templates, drive: DriveAccess | None) -> CuadranteAccess | None:
+    """Cuadrante en PDF (Hito 16): solo con Drive, que es donde se sube el PDF."""
+    if drive is None:
+        return None
+    return CuadranteAccess(cleanings, templates, drive)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Clientes compartidos por toda la app: reutilizan conexiones (más rápido)
@@ -65,6 +74,10 @@ async def lifespan(app: FastAPI):
         app.state.cleaning_store = PostgresCleaningStore(sessions)
         # Google Drive por MCP (Hito 15): None si no está configurado.
         app.state.drive = make_drive_access(settings, http)
+        # Cuadrante en PDF con plantilla editable (Hito 16): None sin Drive.
+        app.state.cuadrante = make_cuadrante_access(
+            app.state.cleaning_store, PostgresTemplateStore(sessions), app.state.drive
+        )
         # Historial en PostgreSQL (Hito 7): se guarda todo; al modelo solo le llegan
         # los recientes (tope de mensajes y reinicio por inactividad).
         app.state.conversations = PostgresConversationStore(

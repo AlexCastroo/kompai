@@ -60,6 +60,7 @@ def make_agent(
     conversations: InMemoryConversationStore | None = None,
     cleanings=None,
     drive=None,
+    cuadrante=None,
 ) -> Agent:
     return Agent(
         client=SimpleNamespace(responses=script),
@@ -73,6 +74,7 @@ def make_agent(
         now=lambda tz: datetime(2026, 11, 24, 9, 5, tzinfo=tz),
         cleanings=cleanings,
         drive=drive,
+        cuadrante=cuadrante,
     )
 
 
@@ -399,3 +401,29 @@ async def test_agent_with_drive_offers_drive_tools():
     names = {t["name"] for t in script.calls[0]["tools"]}
     assert {"drive_list", "drive_create_folder", "drive_search", "drive_read", "drive_trash"} <= names
     assert "drive_list" in script.calls[0]["instructions"]
+
+
+# --- Cuadrante en PDF (Hito 16) ---
+
+
+@pytest.mark.anyio
+async def test_agent_with_cuadrante_offers_its_tools():
+    from app.ai.cuadrante_tools import CuadranteAccess
+
+    script = ScriptedResponses(model_turn(text="Hola"))
+    access = CuadranteAccess(object(), object(), object())
+
+    await make_agent(script, InMemoryTaskStore(), cuadrante=access).reply(ANA, "Hola")
+
+    names = {t["name"] for t in script.calls[0]["tools"]}
+    assert {"cuadrante_pdf", "plantilla_ver", "plantilla_editar", "plantilla_deshacer"} <= names
+    assert "cuadrante_pdf" in script.calls[0]["instructions"]
+
+
+@pytest.mark.anyio
+async def test_agent_without_cuadrante_does_not_offer_its_tools():
+    script = ScriptedResponses(model_turn(text="Hola"))
+
+    await make_agent(script, InMemoryTaskStore()).reply(ANA, "Hola")
+
+    assert not any(t["name"].startswith(("cuadrante_", "plantilla_")) for t in script.calls[0]["tools"])

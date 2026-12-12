@@ -162,3 +162,12 @@ def test_drive_rules_only_when_enabled():
     assert "drive_list" in with_drive and "Papelera" in with_drive
     assert "30 días" not in with_drive  # no es la papelera de Google
     assert "drive_list" not in without
+
+
+def test_cuadrante_rules_only_when_enabled_and_tasks_stay_last():
+    with_rules = build_instructions(NOW, [task(1, "Comprar lejía")], with_cuadrante=True)
+    without = build_instructions(NOW, [])
+
+    assert "cuadrante_pdf" in with_rules and "plantilla_editar" in with_rules
+    assert "cuadrante_pdf" not in without
+    assert with_rules.index("cuadrante_pdf") < with_rules.index("Comprar lejía")

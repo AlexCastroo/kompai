@@ -83,6 +83,7 @@ def get_agent(request: Request, settings: SettingsDep) -> Agent:
         reasoning_effort=settings.openai_reasoning_effort,
         cleanings=request.app.state.cleaning_store,  # cuadrantes (Hito 14)
         drive=request.app.state.drive,  # Google Drive por MCP (Hito 15), o None
+        cuadrante=request.app.state.cuadrante,  # PDF del cuadrante (Hito 16), o None
     )
 
 

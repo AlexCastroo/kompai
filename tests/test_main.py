@@ -37,3 +37,12 @@ def test_drive_is_on_with_credentials():
     access = make_drive_access(settings, httpx.AsyncClient())
 
     assert access is not None and access.root_id == "ROOT"
+
+
+def test_cuadrante_needs_drive():
+    from app.ai.drive_tools import DriveAccess
+    from app.main import make_cuadrante_access
+
+    assert make_cuadrante_access(object(), object(), None) is None
+    access = make_cuadrante_access(object(), object(), DriveAccess(object(), "ROOT"))
+    assert access is not None and access.drive.root_id == "ROOT"

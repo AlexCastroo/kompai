@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Cuadrante {{ month_name }} {{ year }} - {{ employee }}</title>
+<style>
+  :root {
+    --red: #C8102E;
+    --ink: #2A2A2A;
+    --gray: #6E7078;
+    --line: #DDDFE3;
+    --soft: #F3F4F6;
+    --pink: #FBECEF;
+  }
+  @page { size: A4 portrait; margin: 0; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: Helvetica, Arial, sans-serif;
+    color: var(--ink);
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .page {
+    width: 210mm;
+    height: 297mm;
+    background: #fff;
+    padding: 15.9mm 14.8mm 9mm;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .value { font-size: 9pt; color: var(--ink); }
+
+  /* Cabecera */
+  header {
+    display: flex;
+    align-items: flex-start;
+    border-bottom: 1.3pt solid var(--red);
+    height: 19.5mm;
+    flex-shrink: 0;
+  }
+  header img { height: 15.2mm; width: auto; }
+  .head-text { margin-left: 23mm; padding-top: 0.6mm; flex: 1; }
+  .head-text h1 { font-size: 17pt; font-weight: 700; line-height: 1; letter-spacing: -0.2pt; }
+  .head-text .sub { font-size: 7pt; color: var(--gray); margin-top: 1mm; }
+  .mes { display: flex; align-items: center; margin-top: 2.5mm; }
+  .mes label { font-size: 8.5pt; font-weight: 700; }
+  .mes .value { font-size: 10pt; padding: 0 1.5mm; }
+
+  .label { font-size: 7pt; font-weight: 700; color: var(--gray); text-transform: uppercase; }
+
+  /* Empleada / año */
+  .info {
+    display: grid;
+    grid-template-columns: 380fr 131fr;
+    background: var(--soft);
+    border: 0.7pt solid var(--line);
+    height: 14.1mm;
+    margin-top: 4.2mm;
+    flex-shrink: 0;
+  }
+  .info > div { padding: 1.7mm 2.1mm 0; display: flex; flex-direction: column; }
+  .info .value { font-size: 11pt; padding: 1mm 0; }
+
+  /* Secciones */
+  .section {
+    display: flex;
+    align-items: baseline;
+    font-size: 8pt;
+    font-weight: 700;
+    margin: 6mm 0 2.4mm;
+  }
+  .section .num { color: var(--red); margin-right: 1mm; }
+  .section .hint { font-size: 6.5pt; font-weight: 400; color: var(--gray); margin-left: auto; width: 84mm; }
+
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  th, td { border: 0.7pt solid var(--line); }
+  th {
+    background: var(--soft);
+    font-size: 7.5pt;
+    font-weight: 700;
+    text-align: left;
+    padding: 0 1.8mm;
+    height: 7mm;
+  }
+  th.c, td.c { text-align: center; }
+  td {
+    padding: 0 1.5mm;
+    font-size: 8pt;
+    line-height: 1.1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Planificación: cada día es un bloque de altura fija con una fila por edificio */
+  .plan td.day {
+    background: var(--pink);
+    color: var(--red);
+    font-size: 8pt;
+    font-weight: 700;
+    padding-left: 2.1mm;
+  }
+  .plan td.r { text-align: right; }
+  .plan .task { color: var(--gray); }
+  .plan tbody { border-top: 1.2pt solid var(--line); }
+
+  /* Cajas resumen */
+  .box2 {
+    display: grid;
+    border: 0.7pt solid var(--line);
+    height: 16.9mm;
+    flex-shrink: 0;
+  }
+  .box2 > div { padding: 3.4mm 2.1mm 1.2mm; display: flex; flex-direction: column; }
+  .box2 > div + div { border-left: 0.7pt solid var(--line); }
+  .money { display: flex; align-items: center; margin-top: auto; }
+  .money .value { width: 71mm; font-size: 11pt; padding: 1mm 0; }
+  .money span.eur { font-size: 10pt; font-weight: 700; margin-left: 2mm; }
+
+  .importe { grid-template-columns: 250fr 261fr; background: var(--soft); margin-top: 2.8mm; }
+
+  .total { grid-template-columns: 255fr 256fr; margin-top: 4.2mm; }
+  .total > div:first-child { background: var(--pink); }
+  .total > div:last-child { background: var(--soft); }
+  .total .money .value { font-size: 12pt; font-weight: 700; }
+  .total .money span.eur { color: var(--red); font-size: 11pt; }
+
+  footer { font-size: 6.5pt; color: var(--gray); margin-top: 3.5mm; display: flex; }
+  footer .note { margin-left: auto; }
+</style>
+</head>
+<body>
+{# Altura total de la planificación: 88mm repartidos entre los días; cada día, entre sus filas (mínimo 6). #}
+{% set plan_height = 88 %}
+{% set day_height = plan_height / (days | length) %}
+<div class="page">
+
+  <header>
+    <img src="{{ logo }}" alt="Cabra Limpieza, S.L.">
+    <div class="head-text">
+      <h1>CUADRANTE MENSUAL</h1>
+      <div class="sub">ORGANIZACIÓN DE SERVICIOS Y HORARIOS</div>
+      <div class="mes"><label>MES</label><span class="value">{{ month_name }}</span></div>
+    </div>
+  </header>
+
+  <div class="info">
+    <div><span class="label">Empleada</span><span class="value">{{ employee }}</span></div>
+    <div><span class="label">Año</span><span class="value">{{ year }}</span></div>
+  </div>
+
+  <div class="section"><span class="num">01</span>PLANIFICACIÓN SEMANAL<span class="hint">Edificios o centros asignados cada día.</span></div>
+  <table class="plan">
+    <colgroup><col style="width:15.66%"><col style="width:58.9%"><col style="width:9.78%"><col style="width:15.66%"></colgroup>
+    <thead><tr><th>DÍA</th><th>EDIFICIO / CENTRO Y TAREA</th><th class="c">V/SEM.</th><th>IMPORTE</th></tr></thead>
+    {% for day in days %}
+    {% set slots = [day.rows | length, 6] | max %}
+    {% set row_height = day_height / slots %}
+    {% set font = 6.5 if slots <= 6 else 6 %}
+    <tbody>
+      {% for i in range(slots) %}
+      {% set row = day.rows[i] if i < day.rows | length else none %}
+      <tr style="height:{{ '%.2f' % row_height }}mm; font-size:{{ font }}pt">
+        {% if loop.first %}<td class="day" rowspan="{{ slots }}">{{ day.name }}</td>{% endif %}
+        <td style="font-size:{{ font }}pt">{% if row %}{{ row.building }}{% if row.task %} <span class="task">· {{ row.task }}</span>{% endif %}{% endif %}</td>
+        <td class="c" style="font-size:{{ font }}pt">{% if row %}{{ row.per_week }}{% endif %}</td>
+        <td class="r" style="font-size:{{ font }}pt">{% if row %}{{ row.amount }}{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    {% endfor %}
+  </table>
+
+  <div class="box2 importe">
+    <div>
+      <span class="label">Importe mensual de limpiezas</span>
+      <div class="money"><span class="value">{{ cleanings_amount }}</span><span class="eur">€</span></div>
+    </div>
+    <div>
+      <span class="label">Observaciones</span>
+    </div>
+  </div>
+
+  {% set other_slots = [others | length, 3] | max %}
+  <div class="section"><span class="num">02</span>OTROS TRABAJOS<span class="hint">Servicios puntuales fuera de la limpieza habitual.</span></div>
+  <table class="small">
+    <colgroup><col style="width:14.48%"><col style="width:63.8%"><col style="width:21.72%"></colgroup>
+    <thead><tr><th>FECHA</th><th>DESCRIPCIÓN DEL TRABAJO</th><th>IMPORTE</th></tr></thead>
+    <tbody>
+      {% for i in range(other_slots) %}
+      {% set job = others[i] if i < others | length else none %}
+      <tr style="height:{{ '%.2f' % (23.4 / other_slots) }}mm">
+        <td>{% if job %}{{ job.date }}{% endif %}</td>
+        <td>{% if job %}{{ job.description }}{% endif %}</td>
+        <td>{% if job %}{{ job.amount }}{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <div class="section"><span class="num">03</span>HORAS EXTRA</div>
+  <table class="small">
+    <colgroup><col style="width:33.27%"><col style="width:33.27%"><col style="width:33.46%"></colgroup>
+    <thead><tr><th>FECHA</th><th>HORAS REALIZADAS</th><th>IMPORTE</th></tr></thead>
+    <tbody>
+      {% for i in range(3) %}<tr style="height:7.8mm"><td></td><td></td><td></td></tr>{% endfor %}
+    </tbody>
+  </table>
+
+  <div class="box2 total">
+    <div>
+      <span class="label">Total a cobrar este mes</span>
+      <div class="money"><span class="value">{{ total }}</span><span class="eur">€</span></div>
+    </div>
+    <div>
+      <span class="label">Firma de la empleada</span>
+    </div>
+  </div>
+
+  <footer>
+    <span>CABRA LIMPIEZA S.L. · Cuadrante mensual</span>
+    {% if has_repeated %}<span class="note">* ya contado en otro día</span>{% endif %}
+  </footer>
+</div>
+</body>
+</html>

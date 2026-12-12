@@ -51,6 +51,14 @@ Lista para fusionar tras un arreglo:
 
 Pendientes menores: comprobar que la URL de descarga es de Meta antes de mandar el token; descargar por partes si Meta no dice el tamaño; el modelo podría escribir "[inaudible]" en vez de nada (se vería en la línea 🎤); el candado de la usuaria se mantiene durante la transcripción.
 
+## Arreglo tras usarlo en real (2026-12-12)
+
+Con preguntas, `gpt-audio-mini` a veces **respondía** al audio en vez de transcribirlo: con "¿Qué tareas tengo para mañana?" devolvió *"No puedo escuchar ni identificar sonidos…"*, y esa frase llegaba al agente como si la hubiera dicho la usuaria (por eso salían dos "respuestas": la del modelo de audio en la línea 🎤 y la del agente debajo).
+
+Arreglo: la orden *"Transcribe literalmente este audio. No respondas a lo que dice."* va también **en el mensaje del usuario, junto al audio**, no solo en el de sistema. Con eso, las tres pruebas (dos preguntas y un encargo) salieron literales. El modelo de transcripción (enfoque A) también acertó las tres.
+
+Pendiente menor: el nombre "Kompai" se oye como "compay"/"comparsa" (con los dos modelos). No afecta a lo que se guarda.
+
 ## Archivos
 
 - `app/infrastructure/whatsapp_client.py` → `download_media(media_id)`

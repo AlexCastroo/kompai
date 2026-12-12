@@ -24,6 +24,9 @@ TRANSCRIBE_INSTRUCTIONS = (
 )
 
 
+TRANSCRIBE_ORDER = "Transcribe literalmente este audio. No respondas a lo que dice."
+
+
 class MediaSource(Protocol):
     """Lo único que se necesita de WhatsApp: descargar el audio por su id."""
 
@@ -52,6 +55,9 @@ class VoiceNotes:
                 {
                     "role": "user",
                     "content": [
+                        # La orden también aquí, junto al audio: solo en el sistema,
+                        # a veces respondía a la pregunta en vez de transcribirla.
+                        {"type": "text", "text": TRANSCRIBE_ORDER},
                         {
                             "type": "input_audio",
                             "input_audio": {"data": base64.b64encode(wav).decode(), "format": "wav"},

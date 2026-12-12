@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from openai.types.responses import ResponseFunctionToolCall
 
-from app.ai.agent import Agent, EmptyResponseError, TooManyTurnsError
+from app.ai.agent import AccountTools, Agent, EmptyResponseError, TooManyTurnsError
 from app.domain.conversation import ChatMessage
 from app.infrastructure.conversation_store import InMemoryConversationStore
 from app.infrastructure.task_store import InMemoryTaskStore
@@ -61,6 +61,7 @@ def make_agent(
     cleanings=None,
     drive=None,
     cuadrante=None,
+    tools_for=None,
 ) -> Agent:
     return Agent(
         client=SimpleNamespace(responses=script),
@@ -73,8 +74,8 @@ def make_agent(
         **({"max_turns": max_turns} if max_turns else {}),
         now=lambda tz: datetime(2026, 11, 24, 9, 5, tzinfo=tz),
         cleanings=cleanings,
-        drive=drive,
-        cuadrante=cuadrante,
+        # Drive y PDF son de cada cuenta (Hito 11): aquí, los mismos para todas.
+        tools_for=tools_for or (lambda account: AccountTools(drive=drive, cuadrante=cuadrante)),
     )
 
 
@@ -427,3 +428,26 @@ async def test_agent_without_cuadrante_does_not_offer_its_tools():
     await make_agent(script, InMemoryTaskStore()).reply(ANA, "Hola")
 
     assert not any(t["name"].startswith(("cuadrante_", "plantilla_")) for t in script.calls[0]["tools"])
+
+
+# --- Drive por cuenta (Hito 11) ---
+
+
+@pytest.mark.anyio
+async def test_agent_offers_drive_only_to_accounts_with_drive():
+    from app.ai.drive_tools import DriveAccess
+
+    script = ScriptedResponses(model_turn(text="Hola"), model_turn(text="Hola"))
+    alex_drive = DriveAccess(object(), "ROOT")
+    agent = make_agent(
+        script,
+        InMemoryTaskStore(),
+        tools_for=lambda account: AccountTools(drive=alex_drive) if account == "alex" else AccountTools(),
+    )
+
+    await agent.reply("alex", "Hola")
+    await agent.reply("madre", "Hola")
+
+    assert "drive_list" in {t["name"] for t in script.calls[0]["tools"]}
+    assert "drive_list" not in {t["name"] for t in script.calls[1]["tools"]}
+    assert "drive_list" not in script.calls[1]["instructions"]

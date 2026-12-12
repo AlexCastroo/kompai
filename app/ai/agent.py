@@ -7,6 +7,7 @@ import json
 import logging
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -32,6 +33,14 @@ class TooManyTurnsError(Exception):
     """El modelo siguió pidiendo herramientas más allá del límite de vueltas."""
 
 
+@dataclass(frozen=True)
+class AccountTools:
+    """Lo que solo tienen las cuentas con Google Drive (Hito 11): su Drive y su PDF."""
+
+    drive: DriveAccess | None = None
+    cuadrante: CuadranteAccess | None = None
+
+
 class Agent:
     """Asistente con herramientas y con memoria a corto plazo.
 
@@ -54,8 +63,8 @@ class Agent:
         max_turns: int = 8,
         now: Callable[[ZoneInfo], datetime] = datetime.now,
         cleanings: PostgresCleaningStore | None = None,
-        drive: DriveAccess | None = None,
-        cuadrante: CuadranteAccess | None = None,
+        # Drive y PDF de cada cuenta (Hito 11): cada persona, su propio Drive.
+        tools_for: Callable[[str], "AccountTools"] | None = None,
     ):
         self._client = client
         self._store = store
@@ -69,19 +78,21 @@ class Agent:
         # Cuadrantes (Hito 14): sin almacén, ni herramientas ni reglas de cuadrantes
         # (los scripts y tests de tareas siguen igual y no pagan esos tokens).
         self._cleanings = cleanings
-        # Drive (Hito 15): igual, solo si está configurado.
-        self._drive = drive
-        # Cuadrante en PDF (Hito 16): necesita cuadrantes y Drive.
-        self._cuadrante = cuadrante
-        self._tools = (
+        # Drive (Hito 15) y PDF (Hito 16): solo si ESA cuenta tiene Drive.
+        self._tools_for = tools_for or (lambda account: AccountTools())
+
+    def _tools(self, extra: "AccountTools") -> list[dict]:
+        return (
             TOOL_DEFINITIONS
-            + (CLEANING_TOOL_DEFINITIONS if cleanings else [])
-            + (DRIVE_TOOL_DEFINITIONS if drive else [])
-            + (CUADRANTE_TOOL_DEFINITIONS if cuadrante else [])
+            + (CLEANING_TOOL_DEFINITIONS if self._cleanings else [])
+            + (DRIVE_TOOL_DEFINITIONS if extra.drive else [])
+            + (CUADRANTE_TOOL_DEFINITIONS if extra.cuadrante else [])
         )
 
     async def reply(self, user_id: str, text: str) -> str:
         now = self._now(self._tz)  # una sola vez: instrucciones, historial y al guardar
+        extra = self._tools_for(user_id)  # Drive y PDF de esta cuenta (o ninguno)
+        tools = self._tools(extra)
 
         # Memoria a corto plazo: los mensajes recientes (solo texto), ya recortados
         # por el almacén (tope de mensajes y reinicio por inactividad).
@@ -107,8 +118,8 @@ class Agent:
                 # Solo el número, nunca el contenido (datos personales).
                 logger.info("Tareas en contexto=%d", min(len(pending), MAX_TASKS_IN_CONTEXT))
             instructions = build_instructions(
-                now, pending, with_cleanings=self._cleanings is not None, with_drive=self._drive is not None,
-                with_cuadrante=self._cuadrante is not None,
+                now, pending, with_cleanings=self._cleanings is not None, with_drive=extra.drive is not None,
+                with_cuadrante=extra.cuadrante is not None,
             )
 
             started = time.perf_counter()
@@ -116,7 +127,7 @@ class Agent:
                 model=self._model,
                 instructions=instructions,
                 input=conversation,
-                tools=self._tools,
+                tools=tools,
                 max_output_tokens=self._max_output_tokens,
                 reasoning={"effort": self._reasoning_effort},
                 # store=False: OpenAI no guarda nada, así que no "recuerda" la vuelta
@@ -158,7 +169,7 @@ class Agent:
             for call in tool_calls:
                 result = await execute_tool(
                     call.name, call.arguments, user_id, self._store,
-                    cleanings=self._cleanings, drive=self._drive, cuadrante=self._cuadrante,
+                    cleanings=self._cleanings, drive=extra.drive, cuadrante=extra.cuadrante,
                 )
                 # Registramos si fue bien, NUNCA los argumentos (contienen datos personales).
                 logger.info("Herramienta %s ok=%s", call.name, result.get("ok"))

@@ -7,7 +7,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, R
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field, ValidationError
 
-from app.ai.agent import Agent
+from app.ai.agent import AccountTools, Agent
 from app.ai.voice import VoiceNotes
 from app.application.handle_message import IncomingMessage, handle_message
 from app.application.user_locks import UserLocks
@@ -83,8 +83,8 @@ def get_agent(request: Request, settings: SettingsDep) -> Agent:
         max_output_tokens=settings.openai_max_output_tokens,
         reasoning_effort=settings.openai_reasoning_effort,
         cleanings=request.app.state.cleaning_store,  # cuadrantes (Hito 14)
-        drive=request.app.state.drive,  # Google Drive por MCP (Hito 15), o None
-        cuadrante=request.app.state.cuadrante,  # PDF del cuadrante (Hito 16), o None
+        # Drive (Hito 15) y PDF (Hito 16) de la cuenta que escribe (Hito 11), o ninguno.
+        tools_for=lambda account: request.app.state.account_tools.get(account, AccountTools()),
     )
 
 

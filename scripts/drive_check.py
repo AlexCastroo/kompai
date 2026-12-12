@@ -1,7 +1,7 @@
 """Prueba real de Google Drive por MCP, sin el agente (Hito 15).
 
-Uso (después de scripts/drive_login.py y con el .env completo):
-    uv run python -m scripts.drive_check
+Uso (después de scripts/drive_login.py y con la cuenta en KOMPAI_ACCOUNTS):
+    uv run python -m scripts.drive_check NOMBRE_DE_LA_CUENTA
 
 Trabaja en una subcarpeta "prueba-<fecha y hora>" dentro de "Kompai" y al final
 la mueve a "Kompai/Papelera" (la papelera de Google pide aprobación humana: la
@@ -17,7 +17,7 @@ import httpx
 
 from app.config import get_settings
 from app.domain.drive import DriveError
-from app.main import make_drive_access
+from app.main import make_account_tools
 
 
 async def step(name: str, action):
@@ -32,11 +32,15 @@ async def step(name: str, action):
 
 async def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
+    if len(sys.argv) != 2:
+        raise SystemExit("Uso: uv run python -m scripts.drive_check NOMBRE_DE_LA_CUENTA")
     settings = get_settings()
     async with httpx.AsyncClient(timeout=30) as http:
-        access = make_drive_access(settings, http)
-        if access is None:
-            raise SystemExit("Drive no está configurado: ejecuta antes scripts/drive_login.py")
+        # Sin almacenes: aquí solo se usa el Drive, no el PDF.
+        tools = make_account_tools(settings, http, None, None).get(sys.argv[1])
+        if tools is None:
+            raise SystemExit(f"La cuenta {sys.argv[1]!r} no tiene Drive: ejecuta antes scripts/drive_login.py --account")
+        access = tools.drive
         drive, root = access.store, access.root_id
 
         name = f"prueba-{datetime.now():%Y%m%d-%H%M%S}"

@@ -230,13 +230,17 @@ KOMPAI_ACCOUNTS='{"alex": {"phones": ["346XXXXXXXX"], "google_refresh_token": ".
 
 ### Pasar de un solo usuario a cuentas (una vez)
 
-1. `nano /opt/kompai/.env`: añade `KOMPAI_ACCOUNTS` con tu cuenta (`alex`), tu número, y **mueve** tu `GOOGLE_REFRESH_TOKEN` y `DRIVE_ROOT_FOLDER_ID` dentro de ella como `google_refresh_token` y `drive_root_folder_id`. Borra las dos líneas sueltas.
-2. `./deploy/deploy.sh`.
-3. Tus datos se guardaron con tu número: pásalos a la cuenta. Primero mira cuántos (no cambia nada), luego aplica:
+Tus datos están guardados con tu número; el código nuevo los busca con el nombre de la cuenta. Por eso Kompai queda **parado** mientras se renombran: si llegara un mensaje antes, se guardaría con `alex` y el renombrado se negaría («ya tiene datos»).
+
+1. Para Kompai (no escribas hasta el paso 5): `kc stop app`
+2. `nano /opt/kompai/.env`: añade `KOMPAI_ACCOUNTS` con tu cuenta (`alex`), tu número, y **mueve** tu `GOOGLE_REFRESH_TOKEN` y `DRIVE_ROOT_FOLDER_ID` dentro de ella como `google_refresh_token` y `drive_root_folder_id`. Borra las dos líneas sueltas.
+3. Código nuevo, sin arrancarlo: `cd /opt/kompai && git pull && kc build app`
+4. Renombra. Primero mira cuántas filas (no cambia nada), luego aplica:
    ```bash
    kc run --rm app python -m scripts.rename_account 346XXXXXXXX alex
    kc run --rm app python -m scripts.rename_account 346XXXXXXXX alex --yes
    ```
+5. `./deploy/deploy.sh` (migraciones y arranque). Ya puedes escribir: tus tareas y cuadrantes siguen ahí.
 
 ### Añadir una persona (p. ej. tu madre)
 

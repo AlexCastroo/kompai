@@ -72,6 +72,12 @@ def _wait_for_code(server: HTTPServer, state: str) -> str:
     return received["code"]
 
 
+def account_entry(account: str, phones: list[str], refresh_token: str, root_id: str) -> str:
+    """La cuenta en JSON, lista para pegar dentro de KOMPAI_ACCOUNTS (Hito 11)."""
+    entry = {"phones": phones, "google_refresh_token": refresh_token, "drive_root_folder_id": root_id}
+    return json.dumps({account: entry}, ensure_ascii=False)
+
+
 async def main(account: str) -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     if not ACCOUNT_NAME.fullmatch(account):
@@ -127,11 +133,13 @@ async def main(account: str) -> None:
         drive = McpDrive.for_google(GoogleTokens(http, client_id, client_secret, refresh_token))
         root = await drive.ensure_root(ROOT_NAME)
 
-    print("✅ Permiso concedido. Añade estas líneas al .env (y al del VPS):\n")
-    print(f"GOOGLE_REFRESH_TOKEN={refresh_token}")
-    print(f"DRIVE_ROOT_FOLDER_ID={root.id}")
-    print(f"\nCarpeta: {root.url}")
-
+    # Sus móviles, si la cuenta ya está en el .env; si no, hay que ponerlos.
+    current = settings.kompai_accounts.get(account)
+    phones = current.phones if current else ["NUMERO_SIN_+"]
+    print(f"✅ Permiso concedido. En KOMPAI_ACCOUNTS (el .env del VPS), la cuenta {account!r} queda así:")
+    print(account_entry(account, phones, refresh_token, root.id))
+    print("⚠️ Lleva un token secreto: no lo pegues en ningún chat.")
+    print(f"Carpeta: {root.url}")
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Permiso de Google Drive para una cuenta de Kompai.")

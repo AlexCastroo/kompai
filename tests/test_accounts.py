@@ -71,3 +71,25 @@ def test_has_drive_and_json_from_env(monkeypatch):
     assert AccountDirectory.from_settings(s).for_phone("34600000001").has_drive is True
     assert "t0ken" not in repr(s)  # el token es secreto
     assert s.kompai_accounts["alex"].google_refresh_token.get_secret_value() == "t0ken"
+
+
+# --- Revisión final ---
+
+
+def test_config_errors_do_not_show_secrets():
+    # Un KOMPAI_ACCOUNTS mal escrito sale en el log del contenedor: sin tokens ni contraseñas.
+    bad = {"madre": {"phones": ["+34611111111"], "google_refresh_token": "SECRETOTOKEN", "drive_root_folder_id": "R"}}
+    with pytest.raises(ValidationError) as exc:
+        Settings(_env_file=None, database_url="postgresql+asyncpg://k:CLAVEDB@db/k", kompai_accounts=bad)
+    assert "SECRETOTOKEN" not in str(exc.value) and "CLAVEDB" not in str(exc.value)
+    assert "dígitos" in str(exc.value)  # el mensaje sigue siendo claro
+
+
+def test_drive_login_prints_the_account_ready_to_paste():
+    from scripts.drive_login import account_entry
+
+    line = account_entry("madre", ["34611111111"], "1//tok", "ROOT")
+
+    assert json.loads(line) == {
+        "madre": {"phones": ["34611111111"], "google_refresh_token": "1//tok", "drive_root_folder_id": "ROOT"}
+    }

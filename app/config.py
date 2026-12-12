@@ -30,7 +30,9 @@ class Settings(BaseSettings):
     Los campos sin valor por defecto son obligatorios: si faltan, la app no arranca.
     """
 
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    # hide_input_in_errors: un error de configuración sale en el log; sin esto mostraría
+    # trozos de los valores (tokens de Drive, contraseña de la base).
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
 
     app_name: str = "Kompai"
     environment: Literal["development", "production", "test"] = "development"

@@ -91,6 +91,7 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    vertical-align: middle;
   }
 
   /* Planificación: cada día es un bloque de altura fija con una fila por edificio */
@@ -102,7 +103,7 @@
     padding-left: 2.1mm;
   }
   .plan td.r { text-align: right; }
-  .plan .task { color: var(--gray); }
+  .plan .task { color: var(--gray); font-size: 0.85em; }
   .plan tbody { border-top: 1.2pt solid var(--line); }
 
   /* Cajas resumen */
@@ -131,8 +132,12 @@
 </style>
 </head>
 <body>
-{# Altura total de la planificación: 88mm repartidos entre los días; cada día, entre sus filas (mínimo 6). #}
-{% set plan_height = 88 %}
+{# Otros trabajos y horas extra: 1 fila baja si están vacíos; una más por cada trabajo.
+   Lo que no usan va a la planificación: 122 mm repartidos entre los días y, en cada
+   día, entre sus filas (mínimo 4: cada edificio con buena altura). #}
+{% set small_row = 6 %}
+{% set other_rows = [others | length, 1] | max %}
+{% set plan_height = 122 - (other_rows - 1) * small_row %}
 {% set day_height = plan_height / (days | length) %}
 <div class="page">
 
@@ -155,9 +160,9 @@
     <colgroup><col style="width:15.66%"><col style="width:58.9%"><col style="width:9.78%"><col style="width:15.66%"></colgroup>
     <thead><tr><th>DÍA</th><th>EDIFICIO / CENTRO Y TAREA</th><th class="c">V/SEM.</th><th>IMPORTE</th></tr></thead>
     {% for day in days %}
-    {% set slots = [day.rows | length, 6] | max %}
+    {% set slots = [day.rows | length, 4] | max %}
     {% set row_height = day_height / slots %}
-    {% set font = 6.5 if slots <= 6 else 6 %}
+    {% set font = 9 if slots <= 4 else (8 if slots <= 6 else 7) %}
     <tbody>
       {% for i in range(slots) %}
       {% set row = day.rows[i] if i < day.rows | length else none %}
@@ -182,15 +187,14 @@
     </div>
   </div>
 
-  {% set other_slots = [others | length, 3] | max %}
   <div class="section"><span class="num">02</span>OTROS TRABAJOS<span class="hint">Servicios puntuales fuera de la limpieza habitual.</span></div>
-  <table class="small">
+  <table class="small others">
     <colgroup><col style="width:14.48%"><col style="width:63.8%"><col style="width:21.72%"></colgroup>
     <thead><tr><th>FECHA</th><th>DESCRIPCIÓN DEL TRABAJO</th><th>IMPORTE</th></tr></thead>
     <tbody>
-      {% for i in range(other_slots) %}
+      {% for i in range(other_rows) %}
       {% set job = others[i] if i < others | length else none %}
-      <tr style="height:{{ '%.2f' % (23.4 / other_slots) }}mm">
+      <tr style="height:{{ '%.2f' % small_row }}mm">
         <td>{% if job %}{{ job.date }}{% endif %}</td>
         <td>{% if job %}{{ job.description }}{% endif %}</td>
         <td>{% if job %}{{ job.amount }}{% endif %}</td>
@@ -200,11 +204,11 @@
   </table>
 
   <div class="section"><span class="num">03</span>HORAS EXTRA</div>
-  <table class="small">
+  <table class="small extra">
     <colgroup><col style="width:33.27%"><col style="width:33.27%"><col style="width:33.46%"></colgroup>
     <thead><tr><th>FECHA</th><th>HORAS REALIZADAS</th><th>IMPORTE</th></tr></thead>
     <tbody>
-      {% for i in range(3) %}<tr style="height:7.8mm"><td></td><td></td><td></td></tr>{% endfor %}
+      <tr style="height:{{ '%.2f' % small_row }}mm"><td></td><td></td><td></td></tr>
     </tbody>
   </table>
 

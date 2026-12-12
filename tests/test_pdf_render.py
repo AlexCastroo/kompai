@@ -92,3 +92,41 @@ async def test_validate_rejects_a_missing_total():
     without_total = default_template().replace("{{ total }}", "")
     with pytest.raises(TemplateInvalid, match="Falta"):
         await validate_template(without_total)
+
+
+# --- Ajuste de la usuaria: edificios más grandes; otros trabajos y horas extra, 1 fila ---
+
+import re  # noqa: E402
+
+from app.domain.cuadrante import OtherJob  # noqa: E402
+
+
+def _row_heights(html: str, table_class: str) -> list[float]:
+    table = html.split(f'<table class="{table_class}">', 1)[1].split("</table>", 1)[0]
+    return [float(h) for h in re.findall(r'<tr style="height:([\d.]+)mm', table)]
+
+
+def test_building_rows_are_at_least_twice_the_old_height():
+    # Antes: 17,6 mm / 6 filas = 2,93 mm por edificio. Ahora, al menos el doble.
+    few = replace(SAMPLE, days=[PlanDay(d.name, d.rows[:2]) for d in SAMPLE.days], others=[])
+    heights = _row_heights(render_html(default_template(), few), "plan")
+    assert min(heights) >= 5.8
+
+
+def test_other_jobs_and_extra_hours_have_one_short_row_when_empty():
+    html = render_html(default_template(), replace(SAMPLE, others=[]))
+    others, extra = _row_heights(html, "small others"), _row_heights(html, "small extra")
+    assert len(others) == 1 and len(extra) == 1
+    assert others[0] < 7.8 and extra[0] < 7.8
+
+
+def test_other_jobs_grow_one_row_per_job():
+    jobs = [OtherJob("", f"Trabajo {i}", "10,00") for i in range(4)]
+    assert len(_row_heights(render_html(default_template(), replace(SAMPLE, others=jobs)), "small others")) == 4
+
+
+@pytest.mark.anyio
+async def test_full_month_with_many_other_jobs_is_still_one_page():
+    jobs = [OtherJob("", f"Trabajo {i}", "10,00") for i in range(5)]
+    pdf = await html_to_pdf(render_html(default_template(), replace(SAMPLE, others=jobs)))
+    assert count_pages(pdf) == 1

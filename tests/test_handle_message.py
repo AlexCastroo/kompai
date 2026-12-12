@@ -4,11 +4,14 @@ import pytest
 
 from app.application.handle_message import (
     APOLOGY_MESSAGE,
+    AUDIO_ERROR_MESSAGE,
+    AUDIO_TOO_LONG_MESSAGE,
     NON_TEXT_MESSAGE,
     IncomingMessage,
     handle_message,
 )
 from app.application.user_locks import UserLocks
+from app.domain.voice import AudioTooLong, InvalidAudio
 
 
 class FakeSender:
@@ -68,9 +71,9 @@ async def test_ai_failure_sends_apology():
 @pytest.mark.anyio
 async def test_non_text_message_does_not_call_the_ai():
     sender, responder = FakeSender(), FakeResponder()
-    audio = IncomingMessage(message_id="wamid.2", sender="34600111222", type="audio")
+    image = IncomingMessage(message_id="wamid.2", sender="34600111222", type="image")
 
-    await handle_message(audio, sender, responder, UserLocks())
+    await handle_message(image, sender, responder, UserLocks(), FakeListener())
 
     assert responder.received == []
     assert sender.sent == [("34600111222", NON_TEXT_MESSAGE)]
@@ -205,3 +208,76 @@ async def test_history_save_failure_is_logged_and_ignored(caplog):
     assert sender.sent == [("34600111222", "¡Hola!")]  # la usuaria tiene su respuesta
     assert "No se pudo guardar el historial" in caplog.text
     assert "Hola secreto" not in caplog.text
+
+
+# --- Notas de voz (Hito 12) ---
+
+
+class FakeListener:
+    """Sustituye a la transcripción: devuelve un texto fijo o falla a propósito."""
+
+    def __init__(self, heard: str = "Lo que dijo", error: Exception | None = None):
+        self.heard = heard
+        self.error = error
+        self.asked: list[str] = []
+
+    async def transcribe(self, media_id: str) -> str:
+        self.asked.append(media_id)
+        if self.error:
+            raise self.error
+        return self.heard
+
+
+def voice_message() -> IncomingMessage:
+    return IncomingMessage(message_id="wamid.3", sender="34600111222", type="audio", media_id="MEDIA_ID")
+
+
+@pytest.mark.anyio
+async def test_voice_note_is_answered_showing_what_was_heard():
+    sender, responder = FakeSender(), FakeResponder(answer="Hecho: guardado.")
+    listener = FakeListener(heard="Asígnale Calle Juanito los jueves")
+
+    await handle_message(voice_message(), sender, responder, UserLocks(), listener)
+
+    assert listener.asked == ["MEDIA_ID"]
+    assert responder.received == [("34600111222", "Asígnale Calle Juanito los jueves")]
+    # Lo entendido va delante: así un error de transcripción se ve al momento.
+    assert sender.sent == [("34600111222", "🎤 «Asígnale Calle Juanito los jueves»\n\nHecho: guardado.")]
+    # Al historial va la transcripción y la respuesta (sin la línea 🎤).
+    assert responder.remembered == [("34600111222", "Asígnale Calle Juanito los jueves", "Hecho: guardado.")]
+
+
+@pytest.mark.anyio
+async def test_voice_note_not_understood_asks_to_repeat():
+    sender, responder = FakeSender(), FakeResponder()
+
+    await handle_message(
+        voice_message(), sender, responder, UserLocks(), FakeListener(error=InvalidAudio("x"))
+    )
+
+    assert responder.received == []
+    assert sender.sent == [("34600111222", AUDIO_ERROR_MESSAGE)]
+    assert responder.remembered == []
+
+
+@pytest.mark.anyio
+async def test_unexpected_transcription_failure_asks_to_repeat(caplog):
+    sender, responder = FakeSender(), FakeResponder()
+
+    await handle_message(
+        voice_message(), sender, responder, UserLocks(), FakeListener(error=RuntimeError("OpenAI caído"))
+    )
+
+    assert sender.sent == [("34600111222", AUDIO_ERROR_MESSAGE)]
+    assert "wamid.3" in caplog.text  # se registra para poder investigarlo
+
+
+@pytest.mark.anyio
+async def test_too_long_voice_note_says_so():
+    sender, responder = FakeSender(), FakeResponder()
+
+    await handle_message(
+        voice_message(), sender, responder, UserLocks(), FakeListener(error=AudioTooLong("x"))
+    )
+
+    assert sender.sent == [("34600111222", AUDIO_TOO_LONG_MESSAGE)]

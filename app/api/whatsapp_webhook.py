@@ -12,6 +12,7 @@ from app.ai.voice import VoiceNotes
 from app.application.handle_message import IncomingMessage, handle_message
 from app.application.user_locks import UserLocks
 from app.config import Settings, get_settings
+from app.domain.accounts import AccountDirectory
 from app.infrastructure.whatsapp_client import WhatsAppClient
 
 logger = logging.getLogger(__name__)
@@ -96,6 +97,11 @@ def get_listener(
     return VoiceNotes(client=request.app.state.openai, media=whatsapp, model=settings.openai_audio_model)
 
 
+def get_accounts(request: Request) -> AccountDirectory:
+    # Número → cuenta (Hito 11), creado en el lifespan a partir de KOMPAI_ACCOUNTS.
+    return request.app.state.accounts
+
+
 def get_user_locks(request: Request) -> UserLocks:
     # Tiene que ser el MISMO para todas las peticiones (creado en el lifespan):
     # un candado nuevo por petición no protegería nada.
@@ -141,6 +147,7 @@ async def receive(
     agent: Annotated[Agent, Depends(get_agent)],
     locks: Annotated[UserLocks, Depends(get_user_locks)],
     listener: Annotated[VoiceNotes, Depends(get_listener)],
+    accounts: Annotated[AccountDirectory, Depends(get_accounts)],
 ) -> dict[str, str]:
     """Recibe eventos de WhatsApp: mensajes nuevos y avisos de estado."""
     # Necesitamos el cuerpo crudo (bytes exactos) para validar la firma;
@@ -164,9 +171,16 @@ async def receive(
             for msg in change.value.messages:
                 # Registramos id y tipo, NUNCA el contenido: es información personal.
                 logger.info("Mensaje recibido id=%s type=%s", msg.id, msg.type)
+                account = accounts.for_phone(msg.from_)
+                if account is None:
+                    # Hito 11: solo responden los números de una cuenta. Sin IA, sin
+                    # transcripción, sin respuesta. Solo los 4 últimos dígitos en el log.
+                    logger.info("Mensaje de un número no autorizado (…%s) ignorado", msg.from_[-4:])
+                    continue
                 incoming = IncomingMessage(
                     message_id=msg.id,
                     sender=msg.from_,
+                    account=account.name,
                     type=msg.type,
                     text=msg.text.body if msg.text else None,
                     media_id=msg.audio.id if msg.audio else None,

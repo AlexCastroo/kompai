@@ -5,9 +5,10 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api.whatsapp_webhook import get_agent, get_listener, get_user_locks, get_whatsapp_client
+from app.api.whatsapp_webhook import get_accounts, get_agent, get_listener, get_user_locks, get_whatsapp_client
 from app.application.handle_message import NON_TEXT_MESSAGE
 from app.application.user_locks import UserLocks
+from app.domain.accounts import Account, AccountDirectory
 from app.main import app
 
 URL = "/webhook/whatsapp"
@@ -47,6 +48,8 @@ def fake_client():
     app.dependency_overrides[get_listener] = lambda: FakeListener()
     # TestClient sin "with" no ejecuta el lifespan: app.state.user_locks no existe.
     app.dependency_overrides[get_user_locks] = lambda: UserLocks()
+    # Sin cuentas en los tests: cada número es su propia cuenta (como en desarrollo).
+    app.dependency_overrides[get_accounts] = lambda: AccountDirectory([], open_dev=True)
     yield fake
     app.dependency_overrides.clear()
 
@@ -182,3 +185,63 @@ def test_voice_note_is_transcribed_and_answered(client, fake_client):
 
     assert response.status_code == 200
     assert fake_client.sent == [("34600111222", "🎤 «audio MEDIA_ID»\n\nIA: audio MEDIA_ID")]
+
+
+# --- Números autorizados (Hito 11) ---
+
+
+class SpyResponder:
+    def __init__(self):
+        self.users: list[str] = []
+
+    async def reply(self, user_id: str, text: str) -> str:
+        self.users.append(user_id)
+        return "ok"
+
+    async def remember(self, user_id: str, text: str, answer: str) -> None:
+        pass
+
+
+class SpyListener:
+    def __init__(self):
+        self.calls = 0
+
+    async def transcribe(self, media_id: str) -> str:
+        self.calls += 1
+        return "audio"
+
+
+@pytest.fixture
+def madre_only(fake_client):
+    spy, listener = SpyResponder(), SpyListener()
+    directory = AccountDirectory([Account("madre", ("34611111111", "34622222222"), False)])
+    app.dependency_overrides[get_accounts] = lambda: directory
+    app.dependency_overrides[get_agent] = lambda: spy
+    app.dependency_overrides[get_listener] = lambda: listener
+    return spy, listener
+
+
+def test_known_number_is_answered_with_its_account_data(client, fake_client, madre_only):
+    spy, _ = madre_only
+
+    post_signed(client, text_message_payload(sender="34622222222", text="hola"))
+
+    assert spy.users == ["madre"]
+    assert fake_client.sent == [("34622222222", "ok")]
+
+
+def test_unknown_number_is_ignored_without_ai(client, fake_client, madre_only, caplog):
+    spy, listener = madre_only
+    payload = text_message_payload(sender="34699990000")
+    message = payload["entry"][0]["changes"][0]["value"]["messages"][0]
+    message["type"] = "audio"
+    del message["text"]
+    message["audio"] = {"id": "MEDIA_ID", "mime_type": "audio/ogg", "voice": True}
+
+    with caplog.at_level("INFO"):
+        response = post_signed(client, payload)
+
+    assert response.status_code == 200
+    assert spy.users == [] and listener.calls == 0  # ni IA ni transcripción
+    assert fake_client.sent == []  # sin respuesta
+    assert "0000" in caplog.text and "34699990000" not in caplog.text

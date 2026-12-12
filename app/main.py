@@ -11,6 +11,7 @@ from app.ai.drive_tools import DriveAccess
 from app.api import health, whatsapp_webhook
 from app.application.user_locks import UserLocks
 from app.config import Settings, get_settings
+from app.domain.accounts import AccountDirectory
 from app.infrastructure.cleaning_store import PostgresCleaningStore
 from app.infrastructure.conversation_store import PostgresConversationStore
 from app.infrastructure.db import check_database, make_engine, make_session_factory
@@ -79,6 +80,8 @@ async def lifespan(app: FastAPI):
         )
         # Un candado por usuaria, compartido por todas las peticiones.
         app.state.user_locks = UserLocks()
+        # Número → cuenta (Hito 11): solo responden los números de alguna cuenta.
+        app.state.accounts = AccountDirectory.from_settings(settings)
         try:
             yield
         finally:

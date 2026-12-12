@@ -130,3 +130,26 @@ async def test_full_month_with_many_other_jobs_is_still_one_page():
     jobs = [OtherJob("", f"Trabajo {i}", "10,00") for i in range(5)]
     pdf = await html_to_pdf(render_html(default_template(), replace(SAMPLE, others=jobs)))
     assert count_pages(pdf) == 1
+
+
+# --- Revisión del Hito 16: la plantilla la edita el modelo → no es de fiar ---
+
+
+def test_template_cannot_run_python():
+    # Inyección en la plantilla (SSTI): sin sandbox ejecutaba comandos del servidor.
+    evil = default_template() + "{{ lipsum.__globals__['os'].popen('echo PWNED').read() }}"
+    with pytest.raises(TemplateInvalid):
+        render_html(evil, SAMPLE)
+
+
+def test_template_cannot_loop_forever():
+    with pytest.raises(TemplateInvalid):
+        render_html("{% for i in range(10**9) %}x{% endfor %}", SAMPLE)
+
+
+@pytest.mark.anyio
+async def test_javascript_does_not_run_in_the_pdf():
+    # Con JavaScript, un <script> podía sacar datos por WebSocket (page.route no lo ve).
+    # Si se ejecutara, este script añadiría altura y el PDF tendría 3 páginas.
+    html = """<p>hola</p><script>document.body.innerHTML += '<div style="height:700mm"></div>'</script>"""
+    assert count_pages(await html_to_pdf(html)) == 1

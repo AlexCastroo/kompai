@@ -6,6 +6,7 @@
   usuaria; el agente lo ajusta por trozos y cada versión se valida antes de guardarse.
 """
 
+import asyncio
 import logging
 from dataclasses import dataclass
 from typing import Any
@@ -21,6 +22,7 @@ from app.infrastructure.pdf_render import count_pages, html_to_pdf, render_html,
 logger = logging.getLogger(__name__)
 
 PDF_MIME = "application/pdf"
+MAX_TEMPLATE_CHARS = 50_000  # la original ronda 9.000
 
 
 @dataclass
@@ -118,7 +120,8 @@ async def _pdf(args: PdfArgs, user_id: str, access: CuadranteAccess) -> dict:
     data = build_cuadrante(view, args.employee)  # InvalidCleaningData → mensaje claro
     template = await access.templates.current(user_id)
     try:
-        pdf = await html_to_pdf(render_html(template, data))
+        html = await asyncio.to_thread(render_html, template, data)  # fuera del bucle de eventos
+        pdf = await html_to_pdf(html)
     except TemplateInvalid as exc:
         return {"ok": False, "error": str(exc)}
     except Exception as exc:  # Chromium
@@ -163,6 +166,8 @@ async def _edit(args: EditArgs, user_id: str, access: CuadranteAccess) -> dict:
                     f"{edit.find[:80]!r} aparece {times} veces; añade más texto alrededor"
                 )
             html = html.replace(edit.find, edit.replace)
+        if len(html) > MAX_TEMPLATE_CHARS:
+            raise TemplateInvalid("La plantilla quedaría demasiado grande")
         await validate_template(html)
     except TemplateInvalid as exc:
         return {"ok": False, "error": str(exc)}

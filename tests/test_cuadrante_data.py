@@ -154,3 +154,22 @@ def test_sample_is_full():
     assert all(len(d.rows) == 6 for d in sample.days[:5])
     assert len(sample.others) == 3
     assert sample.has_repeated is True
+
+
+# --- Revisión del Hito 16 ---
+
+
+def test_name_without_accent_finds_the_employee():
+    # El almacén trata "Maria" y "María" como la misma persona; el cuadrante también.
+    cleanings = [hourly(JAN, "Calle Sol 4", employee="María")]
+    data = build_cuadrante(view(cleanings, totals=[total("María", 24)]), "maria")
+    assert data.employee == "María"
+    assert day(data, "VIERNES").rows[0].building == "Calle Sol 4"
+
+
+def test_fee_building_with_extra_cleanings_shows_both():
+    # Cuota de 100 € y además 2 h a 12 € en el mismo edificio: la fila suma 124.
+    cleanings = [monthly(days_of(0)[0], "Martín Belda 32"), hourly(days_of(0)[1], "Martín Belda 32")]
+    fees = [FeeView(1, "Martín Belda 32", "Ana", Decimal("100"))]
+    data = build_cuadrante(view(cleanings, fees, totals=[total("Ana", hourly=24, fees=100)]), "Ana")
+    assert day(data, "LUNES").rows[0].amount == "124,00"

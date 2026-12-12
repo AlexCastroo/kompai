@@ -6,6 +6,7 @@ Decimal, nunca float (0.1 + 0.2 != 0.3 en float).
 Ver docs/superpowers/specs/2026-12-10-base-de-datos-cuadrantes-design.md
 """
 
+import unicodedata
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -15,6 +16,17 @@ from typing import Literal
 PayMode = Literal["hourly", "fixed", "monthly"]
 # Lo que se puede borrar por id (Hito 14).
 EntryKind = Literal["cleaning", "fee", "note"]
+
+
+def name_key(name: str) -> str:
+    """Clave para comparar nombres: sin mayúsculas, espacios de los extremos ni tildes.
+
+    "Maria" y "María" son la misma persona (si no, una falta de tilde crearía una
+    segunda empleada y partiría sus cuentas). Se compara SIEMPRE en Python, nunca
+    con lower() de Postgres: los dos pasan algunas letras a minúsculas distinto ("İ").
+    """
+    decomposed = unicodedata.normalize("NFKD", name.strip().lower())
+    return "".join(c for c in decomposed if not unicodedata.combining(c))
 
 
 class InvalidCleaningData(ValueError):

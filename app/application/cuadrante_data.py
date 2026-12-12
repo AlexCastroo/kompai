@@ -5,7 +5,7 @@ Código puro: los importes salen de aquí (Decimal), nunca del modelo.
 
 from decimal import ROUND_HALF_UP, Decimal
 
-from app.domain.cleanings import CleaningView, InvalidCleaningData, MonthView
+from app.domain.cleanings import CleaningView, InvalidCleaningData, MonthView, name_key
 from app.domain.cuadrante import (
     DAY_NAMES,
     MONTH_NAMES,
@@ -36,11 +36,11 @@ def _value(cleaning: CleaningView) -> Decimal:
 
 def build_cuadrante(view: MonthView, employee: str) -> CuadranteData:
     month_text = f"{MONTH_NAMES[view.month.month - 1].lower()} {view.month.year}"
-    wanted = employee.strip().casefold()
-    totals = next((t for t in view.totals if t.name.casefold() == wanted), None)
-    cleanings = [c for c in view.cleanings if c.employee.casefold() == wanted]
-    fees = [f for f in view.fees if f.employee.casefold() == wanted]
-    notes = [n for n in view.notes if n.employee.casefold() == wanted]
+    wanted = name_key(employee)  # como el almacén: "maria" encuentra a "María"
+    totals = next((t for t in view.totals if name_key(t.name) == wanted), None)
+    cleanings = [c for c in view.cleanings if name_key(c.employee) == wanted]
+    fees = [f for f in view.fees if name_key(f.employee) == wanted]
+    notes = [n for n in view.notes if name_key(n.employee) == wanted]
     if totals is None or not (cleanings or fees or notes):
         raise InvalidCleaningData(f"No hay nada de {employee.strip()} en {month_text}")
 
@@ -68,7 +68,8 @@ def build_cuadrante(view: MonthView, employee: str) -> CuadranteData:
                 amount = REPEATED
             else:
                 shown.add(building)
-                amount = format_eur(fee_by_building.get(building, amount_by_building[building]))
+                # cuota (si la hay) + limpiezas por horas o precio cerrado del mismo edificio
+                amount = format_eur(fee_by_building.get(building, Decimal("0")) + amount_by_building[building])
             rows.append(PlanRow(building, "; ".join(tasks), len(weekdays_by_building[building]), amount))
         days.append(PlanDay(name, rows))
 

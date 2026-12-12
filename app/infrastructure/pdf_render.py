@@ -3,8 +3,12 @@
 - Jinja2 con autoescape: un nombre como "Sol & <b>Luna</b>" sale como texto, no como HTML.
 - StrictUndefined: una variable que no existe es un error (no un hueco en blanco silencioso).
 - Chromium sin red: solo se cargan URLs data: (el logo va incrustado así).
+- La plantilla la edita el modelo, así que NO es de fiar (revisión del Hito 16):
+  Jinja2 en sandbox (sin acceso a Python del servidor, range limitado) y Chromium
+  sin JavaScript (un script podría sacar datos por WebSocket, que page.route no ve).
 """
 
+import asyncio
 import base64
 import dataclasses
 import logging
@@ -12,7 +16,8 @@ import re
 from functools import cache
 from pathlib import Path
 
-from jinja2 import Environment, StrictUndefined, TemplateError
+from jinja2 import StrictUndefined, TemplateError
+from jinja2.sandbox import SandboxedEnvironment
 from playwright.async_api import Route, async_playwright
 
 from app.application.cuadrante_data import sample_cuadrante
@@ -24,7 +29,7 @@ _TEMPLATES = Path(__file__).resolve().parents[2] / "templates"
 DEFAULT_TEMPLATE_PATH = _TEMPLATES / "cuadrante.html.j2"
 LOGO_PATH = _TEMPLATES / "logo.png"
 
-_env = Environment(autoescape=True, undefined=StrictUndefined)
+_env = SandboxedEnvironment(autoescape=True, undefined=StrictUndefined)
 _PAGE = re.compile(rb"/Type\s*/Page(?![s\w])")
 
 
@@ -43,8 +48,10 @@ def render_html(source: str, data: CuadranteData) -> str:
     values = {f.name: getattr(data, f.name) for f in dataclasses.fields(data)}
     try:
         return _env.from_string(source).render(**values, logo=_logo_data_uri())
-    except TemplateError as exc:
+    except TemplateError as exc:  # incluye SecurityError del sandbox
         raise TemplateInvalid(f"La plantilla tiene un error: {exc.message}") from None
+    except OverflowError:  # range() demasiado grande (el sandbox lo corta)
+        raise TemplateInvalid("La plantilla tiene un bucle demasiado grande") from None
 
 
 async def _only_data_urls(route: Route) -> None:
@@ -59,7 +66,7 @@ async def html_to_pdf(html: str) -> bytes:
     async with async_playwright() as p:
         browser = await p.chromium.launch()
         try:
-            page = await browser.new_page()
+            page = await browser.new_page(java_script_enabled=False)
             await page.route("**/*", _only_data_urls)
             await page.set_content(html, wait_until="load")
             return await page.pdf(format="A4", print_background=True, prefer_css_page_size=True)
@@ -75,7 +82,7 @@ def count_pages(pdf: bytes) -> int:
 async def validate_template(source: str) -> None:
     """Comprueba una plantilla antes de guardarla: rellena un ejemplo lleno y cabe en 1 página."""
     sample = sample_cuadrante()
-    html = render_html(source, sample)
+    html = await asyncio.to_thread(render_html, source, sample)
     required = {
         "el nombre de la empleada": sample.employee,
         "el mes": sample.month_name,

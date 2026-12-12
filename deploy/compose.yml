@@ -51,6 +51,12 @@ services:
       WHATSAPP_API_VERSION: ${WHATSAPP_API_VERSION:-v25.0}
       OPENAI_API_KEY: ${OPENAI_API_KEY:?falta OPENAI_API_KEY en .env}
       TIMEZONE: ${TIMEZONE:-Europe/Madrid}
+      # Google Drive por MCP (Hito 15) y PDF de los cuadrantes (Hito 16). Opcionales:
+      # vacías = sin Drive (Kompai funciona igual, sin esas herramientas).
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REFRESH_TOKEN: ${GOOGLE_REFRESH_TOKEN:-}
+      DRIVE_ROOT_FOLDER_ID: ${DRIVE_ROOT_FOLDER_ID:-}
       # "db" = el contenedor de Postgres (red interna). La contraseña debe ser
       # solo letras y números (openssl rand -hex 24): otros símbolos romperían la URL.
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}

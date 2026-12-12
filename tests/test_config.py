@@ -54,3 +54,17 @@ def test_drive_disabled_if_one_is_missing(monkeypatch):
     monkeypatch.delenv("DRIVE_ROOT_FOLDER_ID")
 
     assert Settings(_env_file=None).drive_enabled is False
+
+
+def test_empty_google_variables_mean_no_drive():
+    # En el VPS, Compose pasa las variables de Google vacías si no están en .env.
+    from app.config import Settings
+
+    settings = Settings(
+        _env_file=None,
+        google_client_id="",
+        google_client_secret="",
+        google_refresh_token="",
+        drive_root_folder_id="",
+    )
+    assert settings.drive_enabled is False

@@ -215,6 +215,14 @@ sleep 15; curl -s https://kompai.aceconnect.es/health; echo
 
 ---
 
+## Google Drive y PDF de los cuadrantes (Hitos 15 y 16)
+
+Opcional: sin estas variables Kompai funciona igual, sin herramientas de Drive ni PDF.
+
+1. En el **ordenador** (no en el VPS) ya ejecutaste `uv run python -m scripts.drive_login`, que dio `GOOGLE_REFRESH_TOKEN` y `DRIVE_ROOT_FOLDER_ID`. Copia las 4 líneas `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN` y `DRIVE_ROOT_FOLDER_ID` de tu `.env` local al del VPS con `nano /opt/kompai/.env` (no las pegues en ningún chat).
+2. `/opt/kompai/deploy/deploy.sh`: la imagen incluye Chromium (~2,2 GB; la primera construcción tarda varios minutos) y la migración 0005.
+3. Comprueba que Drive está activo: `kc exec app python -c "from app.config import get_settings; print(get_settings().drive_enabled)"` → `True`.
+
 ## Uso diario
 
 | Para | Comando (desde `/opt/kompai`) |

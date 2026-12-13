@@ -88,6 +88,7 @@ async def validate_template(source: str) -> None:
         "el mes": sample.month_name,
         "el total a cobrar": sample.total,
         "el importe mensual de limpiezas": sample.cleanings_amount,
+        "las horas extra": sample.overtime[0].hours,
     }
     required |= {f"el edificio «{r.building}»": r.building for d in sample.days for r in d.rows}
     missing = [what for what, text in required.items() if text not in html]

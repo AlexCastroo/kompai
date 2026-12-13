@@ -132,12 +132,13 @@
 </style>
 </head>
 <body>
-{# Otros trabajos y horas extra: 1 fila baja si están vacíos; una más por cada trabajo.
+{# Otros trabajos y horas extra: 1 fila baja si están vacíos; una más por cada trabajo u hora extra.
    Lo que no usan va a la planificación: 122 mm repartidos entre los días y, en cada
    día, entre sus filas (mínimo 4: cada edificio con buena altura). #}
 {% set small_row = 6 %}
 {% set other_rows = [others | length, 1] | max %}
-{% set plan_height = 122 - (other_rows - 1) * small_row %}
+{% set overtime_rows = [overtime | length, 1] | max %}
+{% set plan_height = 122 - (other_rows - 1 + overtime_rows - 1) * small_row %}
 {% set day_height = plan_height / (days | length) %}
 <div class="page">
 
@@ -205,10 +206,18 @@
 
   <div class="section"><span class="num">03</span>HORAS EXTRA</div>
   <table class="small extra">
-    <colgroup><col style="width:33.27%"><col style="width:33.27%"><col style="width:33.46%"></colgroup>
-    <thead><tr><th>FECHA</th><th>HORAS REALIZADAS</th><th>IMPORTE</th></tr></thead>
+    <colgroup><col style="width:14.48%"><col style="width:45.8%"><col style="width:18%"><col style="width:21.72%"></colgroup>
+    <thead><tr><th>FECHA</th><th>MOTIVO / LIMPIEZA</th><th>HORAS</th><th>IMPORTE</th></tr></thead>
     <tbody>
-      <tr style="height:{{ '%.2f' % small_row }}mm"><td></td><td></td><td></td></tr>
+      {% for i in range(overtime_rows) %}
+      {% set row = overtime[i] if i < overtime | length else none %}
+      <tr style="height:{{ '%.2f' % small_row }}mm">
+        <td>{% if row %}{{ row.date }}{% endif %}</td>
+        <td>{% if row %}{{ row.description }}{% endif %}</td>
+        <td>{% if row %}{{ row.hours }}{% endif %}</td>
+        <td>{% if row %}{{ row.amount }}{% endif %}</td>
+      </tr>
+      {% endfor %}
     </tbody>
   </table>
 

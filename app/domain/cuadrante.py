@@ -40,6 +40,14 @@ class OtherJob:
 
 
 @dataclass(frozen=True)
+class OvertimeRow:
+    date: str  # "12/01"
+    description: str  # edificio o motivo
+    hours: str  # "2,5 h"
+    amount: str
+
+
+@dataclass(frozen=True)
 class CuadranteData:
     month_name: str  # "ENERO"
     year: int
@@ -47,5 +55,6 @@ class CuadranteData:
     days: list[PlanDay]
     cleanings_amount: str  # importe mensual de limpiezas (por horas + precio cerrado + cuotas)
     others: list[OtherJob]
+    overtime: list[OvertimeRow]
     total: str
     has_repeated: bool  # hay algún "*": la plantilla muestra la nota al pie

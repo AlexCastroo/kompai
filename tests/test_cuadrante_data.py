@@ -5,16 +5,17 @@ from decimal import Decimal
 
 import pytest
 
-from app.application.cuadrante_data import build_cuadrante, format_eur, sample_cuadrante
+from app.application.cuadrante_data import build_cuadrante, format_eur, format_hours, sample_cuadrante
 from app.domain.cleanings import (
     CleaningView,
     EmployeeTotal,
+    ExtraWorkView,
     FeeView,
     InvalidCleaningData,
     MonthView,
     NoteView,
 )
-from app.domain.cuadrante import OtherJob, PlanRow
+from app.domain.cuadrante import OtherJob, OvertimeRow, PlanRow
 
 JAN = date(2027, 1, 1)  # 1 de enero de 2027 es viernes
 
@@ -173,3 +174,55 @@ def test_fee_building_with_extra_cleanings_shows_both():
     fees = [FeeView(1, "Martín Belda 32", "Ana", Decimal("100"))]
     data = build_cuadrante(view(cleanings, fees, totals=[total("Ana", hourly=24, fees=100)]), "Ana")
     assert day(data, "LUNES").rows[0].amount == "124,00"
+
+
+# --- Horas extra y otros trabajos ---
+
+
+def extra_work(day: int, kind: str, description: str, hours, amount, employee="Ana") -> ExtraWorkView:
+    return ExtraWorkView(
+        0, employee, date(2027, 1, day), kind, description,
+        None if hours is None else Decimal(str(hours)), Decimal(str(amount)),
+    )
+
+
+def test_others_have_dated_jobs_first_then_adjustments():
+    extras = [extra_work(20, "other", "Cristales del portal", None, 45), extra_work(5, "other", "Garaje", None, 20)]
+    notes = [NoteView(1, "Ana", "Plus de Navidad", Decimal("50"))]
+
+    data = build_cuadrante(view(notes=notes, extras=extras), "Ana")
+
+    assert data.others == [
+        OtherJob("05/01", "Garaje", "20,00"),
+        OtherJob("20/01", "Cristales del portal", "45,00"),
+        OtherJob("", "Plus de Navidad", "50,00"),
+    ]
+
+
+def test_overtime_rows_show_date_reason_hours_and_amount():
+    extras = [
+        extra_work(12, "overtime", "Martín Belda 32", 2.5, 30),
+        extra_work(14, "overtime", "Otra", 1, 12, employee="Luis"),  # de otra empleada
+    ]
+
+    data = build_cuadrante(view(extras=extras), "Ana")
+
+    assert data.overtime == [OvertimeRow("12/01", "Martín Belda 32", "2,5 h", "30,00")]
+    assert data.others == []
+
+
+def test_hours_format():
+    assert format_hours(Decimal("2.50")) == "2,5 h"
+    assert format_hours(Decimal("3.00")) == "3 h"
+    assert format_hours(Decimal("0.75")) == "0,75 h"
+
+
+def test_only_extra_work_is_enough_for_a_cuadrante():
+    data = build_cuadrante(view(extras=[extra_work(12, "overtime", "Martín Belda 32", 2, 24)],
+                                totals=[total("Ana", extras=24)]), "Ana")
+
+    assert data.total == "24,00" and data.days  # días laborables vacíos, pero hay cuadrante
+
+
+def test_sample_has_overtime():
+    assert len(sample_cuadrante().overtime) == 2

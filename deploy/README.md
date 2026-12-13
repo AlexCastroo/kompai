@@ -259,6 +259,17 @@ Opcional: una cuenta sin Drive funciona igual, sin herramientas de Drive ni PDF.
 2. `/opt/kompai/deploy/deploy.sh`: la imagen incluye Chromium (~2,2 GB; la primera construcción tarda varios minutos).
 3. Comprueba qué cuentas tienen Drive: `kc exec app python -c "from app.config import get_settings; print([n for n, a in get_settings().kompai_accounts.items() if a.has_drive])"`.
 
+## Horas extra y otros trabajos (2026-12-13)
+
+`./deploy/deploy.sh` crea la tabla nueva (migración `0006`). Después, si alguna cuenta había retocado el diseño del cuadrante, su plantilla guardada no tiene la tabla de horas extra con columnas. Este script se la añade como versión nueva (se puede deshacer). Primero mira qué haría y luego aplícalo:
+
+```bash
+kc run --rm app python -m scripts.upgrade_template
+kc run --rm app python -m scripts.upgrade_template --yes
+```
+
+`sin versiones` = usa la plantilla del repositorio (nada que hacer) · `actualizada` · `ya actualizada` · `no encontrado` = esa parte del diseño se cambió a mano: no se toca; pídele al agente que añada la tabla de horas extra.
+
 ## Uso diario
 
 | Para | Comando (desde `/opt/kompai`) |

@@ -62,7 +62,7 @@ async def test_cleaning_tool_definitions_are_strict():
 
     assert names == {
         "add_employee", "add_building", "add_cleanings", "set_monthly_fee",
-        "add_note", "get_month", "delete_entry",
+        "add_note", "get_month", "delete_entry", "add_extra_work",
     }
     for tool in CLEANING_TOOL_DEFINITIONS:
         params = tool["parameters"]
@@ -168,3 +168,59 @@ async def test_cleaning_tools_unknown_without_store():
     result = await execute_tool("get_month", json.dumps({"month": "2027-01"}), ANA, InMemoryTaskStore())
 
     assert result == {"ok": False, "error": "Herramienta desconocida: get_month"}
+
+
+# --- Horas extra y otros trabajos ---
+
+
+def extra(day: str, kind: str, hours, amount, description="Martín Belda 32", employee="Lucía") -> dict:
+    return {"employee": employee, "day": day, "kind": kind, "description": description, "hours": hours, "amount": amount}
+
+
+async def test_add_extra_work_tool_saves(store):
+    result = await call(store, "add_extra_work", {"month": "2027-01", "items": [
+        extra("2027-01-12", "overtime", 2.5, 30),
+        extra("2027-01-20", "other", None, 45, description="Cristales del portal"),
+    ]})
+
+    assert result == {"ok": True, "saved": 2}
+
+
+async def test_add_extra_work_rejects_mixed_months(store):
+    result = await call(store, "add_extra_work", {"month": "2027-01", "items": [
+        extra("2027-01-12", "overtime", 2, 30), extra("2027-02-02", "overtime", 1, 15),
+    ]})
+
+    assert result["ok"] is False and "no es del mes" in result["error"]
+    assert (await call(store, "get_month", {"month": "2027-01"}))["extras"] == []
+
+
+@pytest.mark.parametrize("item", [extra("2027-01-12", "overtime", None, 30), extra("2027-01-12", "other", 2, 30)])
+async def test_add_extra_work_validates_hours(store, item):
+    result = await call(store, "add_extra_work", {"month": "2027-01", "items": [item]})
+
+    assert result["ok"] is False and "horas" in result["error"]
+    assert (await call(store, "get_month", {"month": "2027-01"}))["extras"] == []
+
+
+async def test_get_month_lists_extras_with_ids_and_totals(store):
+    await call(store, "add_extra_work", {"month": "2027-01", "items": [extra("2027-01-12", "overtime", 2.5, 30)]})
+
+    month = await call(store, "get_month", {"month": "2027-01"})
+
+    assert month["extras"] == [{
+        "id": 1, "employee": "Lucía", "day": "2027-01-12", "kind": "overtime",
+        "description": "Martín Belda 32", "hours": "2.50", "amount": "30.00",
+    }]
+    lucia = next(t for t in month["totals"] if t["employee"] == "Lucía")
+    assert lucia["extras"] == "30.00" and lucia["total"] == "30.00"
+
+
+async def test_delete_entry_accepts_extra(store):
+    await call(store, "add_extra_work", {"month": "2027-01", "items": [extra("2027-01-12", "overtime", 2.5, 30)]})
+
+    deleted = await call(store, "delete_entry", {"kind": "extra", "id": 1})
+    missing = await call(store, "delete_entry", {"kind": "extra", "id": 1})
+
+    assert deleted["ok"] is True and "hora extra de Lucía" in deleted["deleted"]
+    assert missing == {"ok": False, "error": "No existe ningún trabajo extra con id 1"}

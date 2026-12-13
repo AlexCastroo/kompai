@@ -12,6 +12,7 @@ from app.domain.cuadrante import (
     REPEATED,
     CuadranteData,
     OtherJob,
+    OvertimeRow,
     PlanDay,
     PlanRow,
 )
@@ -23,6 +24,12 @@ def format_eur(value: Decimal) -> str:
     """1234.5 → "1.234,50" (formato español, sin símbolo)."""
     text = f"{value.quantize(CENT, rounding=ROUND_HALF_UP):,.2f}"  # "1,234.50"
     return text.replace(",", "_").replace(".", ",").replace("_", ".")
+
+
+def format_hours(value: Decimal) -> str:
+    """2.50 → "2,5 h"; 3.00 → "3 h" (sin ceros sobrantes)."""
+    text = f"{value.normalize():f}".replace(".", ",")
+    return f"{text} h"
 
 
 def _value(cleaning: CleaningView) -> Decimal:
@@ -41,7 +48,8 @@ def build_cuadrante(view: MonthView, employee: str) -> CuadranteData:
     cleanings = [c for c in view.cleanings if name_key(c.employee) == wanted]
     fees = [f for f in view.fees if name_key(f.employee) == wanted]
     notes = [n for n in view.notes if name_key(n.employee) == wanted]
-    if totals is None or not (cleanings or fees or notes):
+    extras = sorted((e for e in view.extras if name_key(e.employee) == wanted), key=lambda e: e.day)
+    if totals is None or not (cleanings or fees or notes or extras):
         raise InvalidCleaningData(f"No hay nada de {employee.strip()} en {month_text}")
 
     fee_by_building = {f.building: f.amount for f in fees}
@@ -73,7 +81,16 @@ def build_cuadrante(view: MonthView, employee: str) -> CuadranteData:
             rows.append(PlanRow(building, "; ".join(tasks), len(weekdays_by_building[building]), amount))
         days.append(PlanDay(name, rows))
 
-    others = [OtherJob("", n.text, format_eur(n.amount)) for n in notes if n.amount is not None]
+    # Otros trabajos: primero los que tienen fecha; luego los ajustes del mes (sin fecha).
+    others = [
+        OtherJob(f"{e.day:%d/%m}", e.description, format_eur(e.amount)) for e in extras if e.kind == "other"
+    ]
+    others += [OtherJob("", n.text, format_eur(n.amount)) for n in notes if n.amount is not None]
+    overtime = [
+        OvertimeRow(f"{e.day:%d/%m}", e.description, format_hours(e.hours), format_eur(e.amount))
+        for e in extras
+        if e.kind == "overtime"
+    ]
     return CuadranteData(
         month_name=MONTH_NAMES[view.month.month - 1],
         year=view.month.year,
@@ -81,13 +98,14 @@ def build_cuadrante(view: MonthView, employee: str) -> CuadranteData:
         days=days,
         cleanings_amount=format_eur(totals.hourly + totals.fixed + totals.fees),
         others=others,
+        overtime=overtime,
         total=format_eur(totals.total),
         has_repeated=any(r.amount == REPEATED for d in days for r in d.rows),
     )
 
 
 def sample_cuadrante() -> CuadranteData:
-    """Un cuadrante lleno (6 edificios por día, 3 otros trabajos) para validar la plantilla."""
+    """Un cuadrante lleno (6 edificios por día, 3 otros trabajos, 2 horas extra) para validar la plantilla."""
     days = [
         PlanDay(name, [
             PlanRow(
@@ -101,6 +119,10 @@ def sample_cuadrante() -> CuadranteData:
         for d, name in enumerate(DAY_NAMES[:5])
     ]
     others = [OtherJob(f"{i + 10}/01", f"Trabajo puntual de ejemplo {i + 1}", "45,00") for i in range(3)]
+    overtime = [
+        OvertimeRow("15/09", "Hora extra de ejemplo 1", "3,5 h", "42,00"),
+        OvertimeRow("22/09", "Hora extra de ejemplo 2", "1 h", "12,00"),
+    ]
     return CuadranteData(
         month_name="SEPTIEMBRE",
         year=2027,
@@ -108,6 +130,7 @@ def sample_cuadrante() -> CuadranteData:
         days=days,
         cleanings_amount="9.876,54",
         others=others,
+        overtime=overtime,
         total="10.011,54",
         has_repeated=True,
     )

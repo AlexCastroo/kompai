@@ -171,3 +171,10 @@ def test_cuadrante_rules_only_when_enabled_and_tasks_stay_last():
     assert "cuadrante_pdf" in with_rules and "plantilla_editar" in with_rules
     assert "cuadrante_pdf" not in without
     assert with_rules.index("cuadrante_pdf") < with_rules.index("Comprar lejía")
+
+
+def test_cleaning_rules_explain_extra_work():
+    rules = build_instructions(NOW, [], with_cleanings=True)
+
+    assert "add_extra_work" in rules
+    assert "no lo calcules con las horas" in rules

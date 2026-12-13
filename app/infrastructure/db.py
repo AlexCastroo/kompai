@@ -190,6 +190,32 @@ class EmployeeNoteRow(Base):
     amount: Mapped[Decimal | None] = mapped_column(_MONEY)
 
 
+class ExtraWorkRow(Base):
+    """Otro trabajo u hora extra de una empleada: fecha, motivo e importe (dado, no calculado)."""
+
+    __tablename__ = "extra_work"
+    __table_args__ = (
+        CheckConstraint("kind IN ('other', 'overtime')", name="ck_extra_work_kind"),
+        # Horas solo (y siempre) en las horas extra.
+        CheckConstraint(
+            "(kind = 'overtime' AND hours IS NOT NULL AND hours > 0)"
+            " OR (kind = 'other' AND hours IS NULL)",
+            name="ck_extra_work_hours",
+        ),
+        CheckConstraint("amount >= 0", name="ck_extra_work_amount"),
+        Index("ix_extra_work_user_id_day", "user_id", "day"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[str] = mapped_column(String)
+    employee_id: Mapped[int] = mapped_column(ForeignKey("employees.id"))
+    day: Mapped[date] = mapped_column(Date)
+    kind: Mapped[str] = mapped_column(String)
+    description: Mapped[str] = mapped_column(String(200))
+    hours: Mapped[Decimal | None] = mapped_column(_HOURS)
+    amount: Mapped[Decimal] = mapped_column(_MONEY)
+
+
 class CuadranteTemplateRow(Base):
     """Una versión de la plantilla del cuadrante (Hito 16). La vigente es la última."""
 

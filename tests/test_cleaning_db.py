@@ -110,3 +110,32 @@ async def test_building_price_check_exists(engine):
                     f"VALUES ('{ANA}', 'Calle Luna 3', 'fixed', -1)"
                 )
             )
+
+
+# --- Horas extra y otros trabajos ---
+
+
+@pytest.mark.parametrize(
+    ("kind", "hours", "amount"),
+    [("overtime", "NULL", 30), ("overtime", 0, 30), ("other", 2, 45), ("other", "NULL", -1), ("bonus", "NULL", 5)],
+)
+async def test_db_rejects_bad_extra_work(engine, kind, hours, amount):
+    with pytest.raises(IntegrityError):
+        async with engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO extra_work (user_id, employee_id, day, kind, description, hours, amount) "
+                    f"VALUES ('{ANA}', 1, '2027-01-12', '{kind}', 'x', {hours}, {amount})"
+                )
+            )
+
+
+async def test_db_accepts_good_extra_work(engine):
+    async with engine.begin() as conn:
+        await conn.execute(
+            text(
+                "INSERT INTO extra_work (user_id, employee_id, day, kind, description, hours, amount) VALUES "
+                f"('{ANA}', 1, '2027-01-12', 'overtime', 'Martín Belda 32', 2.5, 30), "
+                f"('{ANA}', 1, '2027-01-20', 'other', 'Cristales', NULL, 45)"
+            )
+        )

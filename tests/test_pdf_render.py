@@ -5,7 +5,7 @@ from dataclasses import replace
 import pytest
 
 from app.application.cuadrante_data import sample_cuadrante
-from app.domain.cuadrante import PlanDay, PlanRow, TemplateInvalid
+from app.domain.cuadrante import OtherJob, OvertimeRow, PlanDay, PlanRow, TemplateInvalid
 from app.infrastructure.pdf_render import (
     count_pages,
     default_template,
@@ -114,7 +114,7 @@ def test_building_rows_are_at_least_twice_the_old_height():
 
 
 def test_other_jobs_and_extra_hours_have_one_short_row_when_empty():
-    html = render_html(default_template(), replace(SAMPLE, others=[]))
+    html = render_html(default_template(), replace(SAMPLE, others=[], overtime=[]))
     others, extra = _row_heights(html, "small others"), _row_heights(html, "small extra")
     assert len(others) == 1 and len(extra) == 1
     assert others[0] < 7.8 and extra[0] < 7.8
@@ -153,3 +153,32 @@ async def test_javascript_does_not_run_in_the_pdf():
     # Si se ejecutara, este script añadiría altura y el PDF tendría 3 páginas.
     html = """<p>hola</p><script>document.body.innerHTML += '<div style="height:700mm"></div>'</script>"""
     assert count_pages(await html_to_pdf(html)) == 1
+
+
+# --- Horas extra ---
+
+
+def test_template_shows_overtime_with_reason():
+    rows = [OvertimeRow("12/01", "Martín Belda 32", "2,5 h", "30,00"), OvertimeRow("14/01", "Portal", "1 h", "12,00")]
+
+    html = render_html(default_template(), replace(SAMPLE, overtime=rows))
+
+    assert len(_row_heights(html, "small extra")) == 2
+    for text in ("12/01", "Martín Belda 32", "2,5 h", "30,00", "MOTIVO"):
+        assert text in html
+
+
+@pytest.mark.anyio
+async def test_template_without_overtime_is_rejected():
+    without = default_template().replace("{{ row.hours }}", "")
+
+    with pytest.raises(TemplateInvalid, match="las horas extra"):
+        await validate_template(without)
+
+
+@pytest.mark.anyio
+async def test_many_others_and_overtime_still_one_page():
+    jobs = [OtherJob("", f"Trabajo {i}", "10,00") for i in range(3)]
+    rows = [OvertimeRow("12/01", f"Motivo {i}", "2 h", "24,00") for i in range(3)]
+    pdf = await html_to_pdf(render_html(default_template(), replace(SAMPLE, others=jobs, overtime=rows)))
+    assert count_pages(pdf) == 1

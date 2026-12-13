@@ -17,9 +17,9 @@ from datetime import date
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
-from app.domain.cleanings import CleaningInput, MonthView, NoteInput, PayMode
+from app.domain.cleanings import CleaningInput, ExtraKind, ExtraWorkInput, MonthView, NoteInput, PayMode
 from app.infrastructure.cleaning_store import PostgresCleaningStore
 
 # --- Piezas de los esquemas JSON ---
@@ -127,18 +127,46 @@ CLEANING_TOOL_DEFINITIONS: list[dict] = [
     ),
     _tool(
         "get_month",
-        "Limpiezas, cuotas, notas (con sus ids) y totales de cada empleada en un mes. "
+        "Limpiezas, cuotas, notas, horas extra y otros trabajos (con sus ids) y totales de cada empleada en un mes. "
         "Úsala para los totales (nunca sumes tú), para ver ids antes de borrar y para "
         "responder qué hay apuntado.",
         {"month": _MONTH},
     ),
     _tool(
         "delete_entry",
-        "Borra una limpieza, cuota o nota por su id (tómalo de get_month). "
+        "Borra una limpieza, cuota, nota o trabajo extra por su id (tómalo de get_month). "
         "Devuelve qué ha borrado: dilo en tu respuesta. Para corregir: borra y vuelve a añadir.",
         {
-            "kind": {"type": "string", "enum": ["cleaning", "fee", "note"]},
+            "kind": {"type": "string", "enum": ["cleaning", "fee", "note", "extra"]},
             "id": {"type": "integer"},
+        },
+    ),
+    _tool(
+        "add_extra_work",
+        "Guarda horas extra y otros trabajos de un mes (todos o ninguno): fecha, edificio o "
+        "motivo e importe que dice la usuaria; las horas extra llevan también las horas.",
+        {
+            "month": _MONTH,
+            "items": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "employee": _NAME,
+                        "day": {"type": "string", "description": "Fecha AAAA-MM-DD (del mes indicado)"},
+                        "kind": {
+                            "type": "string",
+                            "enum": ["overtime", "other"],
+                            "description": "overtime = horas extra, other = otro trabajo",
+                        },
+                        "description": {"type": "string", "description": "Edificio o motivo"},
+                        "hours": _number_or_null("Horas (solo en horas extra), o null en otro trabajo"),
+                        "amount": {"type": "number", "description": "€ que dice la usuaria (no lo calcules)"},
+                    },
+                    "required": ["employee", "day", "kind", "description", "hours", "amount"],
+                    "additionalProperties": False,
+                },
+            },
         },
     ),
 ]
@@ -206,8 +234,30 @@ class GetMonthArgs(_Args):
     month: Month
 
 
+class ExtraItemArgs(_Args):
+    employee: Name
+    day: date
+    kind: ExtraKind
+    description: str = Field(min_length=1, max_length=200)
+    hours: Decimal | None
+    amount: Decimal = Field(ge=0)
+
+    @model_validator(mode="after")
+    def _hours_only_in_overtime(self):
+        if self.kind == "overtime" and (self.hours is None or self.hours <= 0):
+            raise ValueError("las horas extra necesitan las horas (mayores que 0)")
+        if self.kind == "other" and self.hours is not None:
+            raise ValueError("un otro trabajo no lleva horas (pon hours null)")
+        return self
+
+
+class AddExtraWorkArgs(_Args):
+    month: Month
+    items: list[ExtraItemArgs] = Field(min_length=1, max_length=30)
+
+
 class DeleteEntryArgs(_Args):
-    kind: Literal["cleaning", "fee", "note"]
+    kind: Literal["cleaning", "fee", "note", "extra"]
     id: int
 
 
@@ -257,7 +307,14 @@ async def _get_month(args: GetMonthArgs, user_id: str, store: PostgresCleaningSt
     return {"ok": True, **_month_to_dict(await store.month_view(user_id, args.month))}
 
 
-_KIND_NAMES = {"cleaning": "ninguna limpieza", "fee": "ninguna cuota", "note": "ninguna nota"}
+async def _add_extra_work(args: AddExtraWorkArgs, user_id: str, store: PostgresCleaningStore) -> dict:
+    items = [ExtraWorkInput(**item.model_dump()) for item in args.items]
+    return {"ok": True, "saved": await store.add_extra_work(user_id, args.month, items)}
+
+
+_KIND_NAMES = {
+    "cleaning": "ninguna limpieza", "fee": "ninguna cuota", "note": "ninguna nota", "extra": "ningún trabajo extra"
+}
 
 
 async def _delete_entry(args: DeleteEntryArgs, user_id: str, store: PostgresCleaningStore) -> dict:
@@ -276,6 +333,7 @@ CLEANING_REGISTRY = {
     "add_note": (AddNoteArgs, _add_note),
     "get_month": (GetMonthArgs, _get_month),
     "delete_entry": (DeleteEntryArgs, _delete_entry),
+    "add_extra_work": (AddExtraWorkArgs, _add_extra_work),
 }
 
 
@@ -311,6 +369,18 @@ def _month_to_dict(view: MonthView) -> dict:
             {"id": n.id, "employee": n.employee, "text": n.text, "amount": _money(n.amount)}
             for n in view.notes
         ],
+        "extras": [
+            {
+                "id": e.id,
+                "employee": e.employee,
+                "day": e.day.isoformat(),
+                "kind": e.kind,
+                "description": e.description,
+                "hours": _money(e.hours),
+                "amount": _money(e.amount),
+            }
+            for e in view.extras
+        ],
         "totals": [
             {
                 "employee": t.name,
@@ -318,6 +388,7 @@ def _month_to_dict(view: MonthView) -> dict:
                 "fixed": _money(t.fixed),
                 "fees": _money(t.fees),
                 "adjustments": _money(t.adjustments),
+                "extras": _money(t.extras),
                 "total": _money(t.total),
             }
             for t in view.totals

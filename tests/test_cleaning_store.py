@@ -392,3 +392,12 @@ async def test_delete_extra_says_what_and_respects_account(store):
 
     assert deleted == "hora extra de Lucía el 12/01/2027: Martín Belda 32 (2.5 h, 30.00 €)"
     assert (await store.month_view(ANA, JAN)).extras == []
+
+
+async def test_delete_extra_with_whole_tens_of_hours_reads_well(store):
+    await store.add_extra_work(ANA, JAN, [ExtraWorkInput("Lucía", date(2027, 1, 12), "overtime", "Portal", Decimal("10"), Decimal("120"))])
+    extra_id = (await store.month_view(ANA, JAN)).extras[0].id
+
+    deleted = await store.delete_entry(ANA, "extra", extra_id)
+
+    assert "(10 h, 120.00 €)" in deleted

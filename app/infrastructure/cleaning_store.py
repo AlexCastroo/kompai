@@ -411,7 +411,7 @@ async def _describe(session: AsyncSession, kind: EntryKind, row) -> str:
     employee = await session.get(EmployeeRow, row.employee_id)
     if kind == "extra":
         what = "hora extra" if row.kind == "overtime" else "otro trabajo"
-        hours = f"{row.hours.normalize()} h, " if row.hours is not None else ""
+        hours = f"{row.hours.normalize():f} h, " if row.hours is not None else ""
         return f"{what} de {employee.name} el {row.day:%d/%m/%Y}: {row.description} ({hours}{row.amount:.2f} €)"
     if kind == "note":
         return f"nota «{row.text}» de {employee.name} ({row.month:%Y-%m})"

@@ -63,3 +63,15 @@ async def test_edited_block_is_left_alone(templates):
 
     assert await upgrade_template(templates, ANA, apply=True) == "no encontrado"
     assert await templates.current(ANA) == edited
+
+
+async def test_template_that_no_longer_fits_is_reported_not_saved(templates):
+    # Un diseño que no pasa la comprobación (aquí, sin el total): se informa, no se guarda
+    # y el script sigue con las demás cuentas (no revienta a mitad).
+    tall = old_template().replace("{{ total }}", "")
+    await templates.save(ANA, tall, "filas altas")
+
+    status = await upgrade_template(templates, ANA, apply=True)
+
+    assert status.startswith("no válida")
+    assert await templates.current(ANA) == tall

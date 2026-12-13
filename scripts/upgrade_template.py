@@ -20,6 +20,7 @@ import sys
 from sqlalchemy import select
 
 from app.config import get_settings
+from app.domain.cuadrante import TemplateInvalid
 from app.infrastructure.db import CuadranteTemplateRow, make_engine, make_session_factory
 from app.infrastructure.pdf_render import default_template, validate_template
 from app.infrastructure.template_store import PostgresTemplateStore
@@ -66,7 +67,10 @@ async def upgrade_template(templates: PostgresTemplateStore, user_id: str, apply
         return "no encontrado"
     for old, new in zip(OLD_PIECES, NEW_PIECES):
         html = html.replace(old, new)
-    await validate_template(html)  # cabe en una página y tiene todo (incluidas las horas extra)
+    try:
+        await validate_template(html)  # cabe en una página y tiene todo (incluidas las horas extra)
+    except TemplateInvalid as exc:
+        return f"no válida, no se toca: {exc}"
     if apply:
         await templates.save(user_id, html, "Tabla de horas extra")
     return "actualizada"
@@ -81,7 +85,11 @@ async def main(apply: bool) -> None:
             accounts = (await session.scalars(select(CuadranteTemplateRow.user_id).distinct())).all()
         templates = PostgresTemplateStore(sessions)
         for account in accounts:
-            print(f"  {account}: {await upgrade_template(templates, account, apply)}")
+            try:
+                status = await upgrade_template(templates, account, apply)
+            except Exception as exc:  # una cuenta no debe dejar a las demás sin procesar
+                status = f"error, no se toca: {type(exc).__name__}"
+            print(f"  {account}: {status}")
     finally:
         await engine.dispose()
     if not accounts:

@@ -41,7 +41,7 @@ y aclara que todavía no puedes avisar en el momento."""
 # Reglas de los cuadrantes (Hito 14): solo si el agente tiene sus herramientas.
 CLEANING_RULES = """\
 También gestionas los cuadrantes de limpieza de la usuaria (empleadas, edificios, \
-limpiezas, cuotas mensuales y notas o ajustes) con sus herramientas:
+limpiezas, cuotas mensuales, horas extra, otros trabajos y notas o ajustes) con sus herramientas:
 - Guarda directamente lo que te diga, sin pedir confirmación, y responde con un \
 resumen breve de lo guardado. Si no dice el mes, usa el actual y nómbralo.
 - Excepción: antes de add_employee o add_building pregunta si es nueva, salvo que \
@@ -52,6 +52,7 @@ Y las limpiezas de esos días del mes con add_cleanings. Sin las limpiezas, el \
 cuadrante queda vacío.
 - Para días de la semana ("todos los jueves") copia los días del calendario de \
 abajo; no los calcules.
+- Horas extra y otros trabajos (fecha, edificio o motivo, importe; en horas extra también las horas) → add_extra_work. El importe lo dice la usuaria: si falta, pregúntalo; no lo calcules con las horas. Un ajuste del mes sin fecha (plus o descuento) → add_note.
 - Nunca sumes importes: los totales te los da get_month.
 - Para corregir: get_month (para ver los ids), delete_entry y vuelve a añadir."""
 

@@ -67,7 +67,7 @@ La madre apunta los dos tipos igual: **fecha, edificio o motivo, e importe**. En
 
 **PDF:**
 - **02 Otros trabajos:** primero los extra de tipo `other`, ordenados por fecha («dd/mm»). Después, las observaciones con importe, sin fecha, como hoy.
-- **03 Horas extra:** filas con fecha, horas (p. ej. «2,5 h») e importe. Si no hay ninguna, una fila vacía; si hay, una fila por cada hora extra, igual que en «Otros trabajos».
+- **03 Horas extra:** 4 columnas (decisión de la usuaria, 2026-12-13): FECHA · MOTIVO / LIMPIEZA · HORAS (p. ej. «2,5 h») · IMPORTE. Si no hay ninguna, una fila vacía; si hay, una fila por cada hora extra, igual que en «Otros trabajos».
 - **Altura:**
   - Cada fila de más, en cualquiera de las dos tablas, resta altura a la planificación.
   - **Mi decisión:** si en un mes no cabe todo, el PDF puede ocupar 2 páginas. No se corta nada.

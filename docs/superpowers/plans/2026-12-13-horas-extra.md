@@ -113,14 +113,14 @@ def test_rules_mention_add_extra_work(): assert "add_extra_work" in build_instru
 
 **Interfaces:**
 - Consumes: `MonthView.extras` (Task 1).
-- Produces: `@dataclass(frozen=True) OvertimeRow(date: str, hours: str, amount: str)`; `CuadranteData.overtime: list[OvertimeRow]`. `others` = extras `other` de la empleada (fecha `dd/mm`, descripción, importe) + notas con importe (fecha `""`), en ese orden. `overtime` = extras `overtime` (fecha `dd/mm`, horas `"2,5 h"`, importe), por fecha. El motivo no sale en el PDF (la tabla tiene 3 columnas: FECHA, HORAS REALIZADAS, IMPORTE); queda en la base y en `get_month`. Plantilla: `overtime_rows = max(len(overtime), 1)`; `plan_height = 122 - (other_rows - 1 + overtime_rows - 1) * small_row`. `sample_cuadrante` trae 2 horas extra; `validate_template` exige el texto de la primera (`"las horas extra"`).
+- Produces: `@dataclass(frozen=True) OvertimeRow(date: str, description: str, hours: str, amount: str)`; `CuadranteData.overtime: list[OvertimeRow]`. `others` = extras `other` de la empleada (fecha `dd/mm`, descripción, importe) + notas con importe (fecha `""`), en ese orden. `overtime` = extras `overtime` (fecha `dd/mm`, motivo, horas `"2,5 h"`, importe), por fecha. Tabla de 4 columnas (decisión de la usuaria): FECHA · MOTIVO / LIMPIEZA · HORAS · IMPORTE. Plantilla: `overtime_rows = max(len(overtime), 1)`; `plan_height = 122 - (other_rows - 1 + overtime_rows - 1) * small_row`. `sample_cuadrante` trae 2 horas extra; `validate_template` exige el texto de la primera (`"las horas extra"`).
 
 - [ ] **Step 1: Tests que fallan**
 
 ```python
 def test_others_have_dated_jobs_first_then_adjustments(): ...   # ["12/01", "20/01", ""] y descripciones
-def test_overtime_rows_show_date_hours_and_amount():
-    assert data.overtime == [OvertimeRow("12/01", "2,5 h", "30,00")]
+def test_overtime_rows_show_date_reason_hours_and_amount():
+    assert data.overtime == [OvertimeRow("12/01", "Martín Belda 32", "2,5 h", "30,00")]
 def test_hours_format(): assert format_hours(Decimal("2.50")) == "2,5 h" and format_hours(Decimal("3")) == "3 h"
 def test_total_includes_extras(): ...                            # total del CuadranteData = totals.total
 async def test_template_shows_overtime(): ...                    # render_html con 2 horas extra → ambas en el HTML

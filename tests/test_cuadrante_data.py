@@ -32,13 +32,13 @@ def monthly(day: date, building: str, employee: str = "Ana") -> CleaningView:
     return CleaningView(0, day, building, employee, "monthly", None, None, None, None)
 
 
-def total(name: str, hourly=0, fixed=0, fees=0, adjustments=0) -> EmployeeTotal:
-    h, f, c, a = (Decimal(str(v)) for v in (hourly, fixed, fees, adjustments))
-    return EmployeeTotal(1, name, h, f, c, a, h + f + c + a)
+def total(name: str, hourly=0, fixed=0, fees=0, adjustments=0, extras=0) -> EmployeeTotal:
+    h, f, c, a, e = (Decimal(str(v)) for v in (hourly, fixed, fees, adjustments, extras))
+    return EmployeeTotal(1, name, h, f, c, a, e, h + f + c + a + e)
 
 
-def view(cleanings=(), fees=(), notes=(), totals=None) -> MonthView:
-    return MonthView(JAN, list(cleanings), list(fees), list(notes), totals or [total("Ana", 192)])
+def view(cleanings=(), fees=(), notes=(), totals=None, extras=()) -> MonthView:
+    return MonthView(JAN, list(cleanings), list(fees), list(notes), totals or [total("Ana", 192)], list(extras))
 
 
 def day(data, name):

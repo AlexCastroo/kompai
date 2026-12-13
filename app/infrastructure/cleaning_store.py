@@ -27,6 +27,8 @@ from app.domain.cleanings import (
     Employee,
     EmployeeTotal,
     EntryKind,
+    ExtraWorkInput,
+    ExtraWorkView,
     FeeInput,
     FeeView,
     InvalidCleaningData,
@@ -43,6 +45,7 @@ from app.infrastructure.db import (
     CleaningRow,
     EmployeeNoteRow,
     EmployeeRow,
+    ExtraWorkRow,
     MonthlyFeeRow,
 )
 
@@ -57,6 +60,9 @@ _CONSTRAINT_MESSAGES = {
     "ck_cleanings_positive": "las horas deben ser mayores que 0 y los importes no pueden ser negativos",
     "uq_monthly_fees_month_building_employee": "ya hay una cuota de esa empleada en ese edificio este mes",
     "ck_monthly_fees_amount": "la cuota no puede ser negativa",
+    "ck_extra_work_hours": "las horas van solo en las horas extra (y deben ser mayores que 0)",
+    "ck_extra_work_amount": "el importe no puede ser negativo",
+    "ck_extra_work_kind": "tipo desconocido (other u overtime)",
     "ck_buildings_default_pay_mode": "forma de pago desconocida (hourly, fixed o monthly)",
     "ck_buildings_default_price": "el precio por defecto no puede ser negativo",
     # Dos altas a la vez con el mismo nombre: la comprobación previa no basta.
@@ -157,6 +163,35 @@ class PostgresCleaningStore:
 
         return SaveResult(len(cleanings), len(fees), len(notes), warnings)
 
+    async def add_extra_work(self, user_id: str, month: date, items: list[ExtraWorkInput]) -> int:
+        """Horas extra y otros trabajos de un mes: todos o ninguno."""
+        _check_first_day(month)
+        async with self._sessions() as session, session.begin():
+            employees = await _by_name(session, EmployeeRow, user_id)
+            missing = list(dict.fromkeys(i.employee.strip() for i in items if _key(i.employee) not in employees))
+            if missing:
+                raise InvalidCleaningData(
+                    f"No existen: {', '.join(f'empleada «{m}»' for m in missing)}. Pregunta si hay que darlas de alta."
+                )
+            for number, item in enumerate(items, start=1):
+                if item.day.replace(day=1) != month:
+                    raise InvalidCleaningData(
+                        f"Trabajo {number}: la fecha {item.day:%d/%m/%Y} no es del mes {month:%m/%Y}."
+                    )
+                session.add(
+                    ExtraWorkRow(
+                        user_id=user_id,
+                        employee_id=employees[_key(item.employee)].id,
+                        day=item.day,
+                        kind=item.kind,
+                        description=item.description.strip(),
+                        hours=item.hours,
+                        amount=item.amount,
+                    )
+                )
+                await _flush(session, f"Trabajo {number}")
+        return len(items)
+
     async def monthly_totals(self, user_id: str, month: date) -> list[EmployeeTotal]:
         """Lo que cobra cada empleada en un mes (todas, también las que tienen 0).
 
@@ -190,6 +225,16 @@ class PostgresCleaningStore:
         )
         fee_sums = _sum_by_employee(MonthlyFeeRow, user_id, month)
         note_sums = _sum_by_employee(EmployeeNoteRow, user_id, month)  # NULL no suma
+        extra_sums = (
+            select(ExtraWorkRow.employee_id, func.sum(ExtraWorkRow.amount).label("amount"))
+            .where(
+                ExtraWorkRow.user_id == user_id,
+                ExtraWorkRow.day >= month,
+                ExtraWorkRow.day < _next_month(month),
+            )
+            .group_by(ExtraWorkRow.employee_id)
+            .subquery()
+        )
 
         query = (
             select(
@@ -199,10 +244,12 @@ class PostgresCleaningStore:
                 func.coalesce(cleaning_sums.c.fixed, 0),
                 func.coalesce(fee_sums.c.amount, 0),
                 func.coalesce(note_sums.c.amount, 0),
+                func.coalesce(extra_sums.c.amount, 0),
             )
             .outerjoin(cleaning_sums, cleaning_sums.c.employee_id == EmployeeRow.id)
             .outerjoin(fee_sums, fee_sums.c.employee_id == EmployeeRow.id)
             .outerjoin(note_sums, note_sums.c.employee_id == EmployeeRow.id)
+            .outerjoin(extra_sums, extra_sums.c.employee_id == EmployeeRow.id)
             .where(EmployeeRow.user_id == user_id)
             .order_by(EmployeeRow.name)
         )
@@ -216,9 +263,10 @@ class PostgresCleaningStore:
                     fixed=Decimal(fixed),
                     fees=Decimal(fees),
                     adjustments=Decimal(adjustments),
-                    total=Decimal(hourly) + Decimal(fixed) + Decimal(fees) + Decimal(adjustments),
+                    extras=Decimal(extras),
+                    total=Decimal(hourly) + Decimal(fixed) + Decimal(fees) + Decimal(adjustments) + Decimal(extras),
                 )
-                for employee_id, name, hourly, fixed, fees, adjustments in rows
+                for employee_id, name, hourly, fixed, fees, adjustments, extras in rows
             ]
 
     async def set_monthly_fee(
@@ -263,12 +311,14 @@ class PostgresCleaningStore:
             )
 
     async def delete_entry(self, user_id: str, kind: EntryKind, entry_id: int) -> str | None:
-        """Borra una limpieza, cuota o nota y devuelve QUÉ ha borrado, en una frase.
+        """Borra una limpieza, cuota, nota o trabajo extra y devuelve QUÉ ha borrado, en una frase.
 
         Sin confirmación previa, decirlo es la única forma de que la usuaria note
         si se borró otra cosa. None si no existe o es de otra usuaria.
         """
-        table = {"cleaning": CleaningRow, "fee": MonthlyFeeRow, "note": EmployeeNoteRow}[kind]
+        table = {
+            "cleaning": CleaningRow, "fee": MonthlyFeeRow, "note": EmployeeNoteRow, "extra": ExtraWorkRow
+        }[kind]
         async with self._sessions() as session, session.begin():
             # Filtramos por id Y user_id: nunca se borra nada de otra usuaria.
             row = await session.scalar(
@@ -307,6 +357,16 @@ class PostgresCleaningStore:
             .where(EmployeeNoteRow.user_id == user_id, EmployeeNoteRow.month == month)
             .order_by(EmployeeNoteRow.id)
         )
+        extras_query = (
+            select(ExtraWorkRow, EmployeeRow.name)
+            .join(EmployeeRow, EmployeeRow.id == ExtraWorkRow.employee_id)
+            .where(
+                ExtraWorkRow.user_id == user_id,
+                ExtraWorkRow.day >= month,
+                ExtraWorkRow.day < _next_month(month),
+            )
+            .order_by(ExtraWorkRow.day, ExtraWorkRow.id)
+        )
         async with self._sessions() as session:
             cleanings = [
                 CleaningView(
@@ -323,8 +383,12 @@ class PostgresCleaningStore:
                 NoteView(n.id, employee, n.text, n.amount)
                 for n, employee in await session.execute(notes_query)
             ]
+            extras = [
+                ExtraWorkView(e.id, employee, e.day, e.kind, e.description, e.hours, e.amount)
+                for e, employee in await session.execute(extras_query)
+            ]
         totals = await self.monthly_totals(user_id, month)
-        return MonthView(month, cleanings, fees, notes, totals)
+        return MonthView(month, cleanings, fees, notes, totals, extras)
 
     async def cleanings(self, user_id: str, month: date) -> list[Cleaning]:
         """Las limpiezas de un mes, por fecha (y por orden de alta el mismo día)."""
@@ -345,6 +409,10 @@ class PostgresCleaningStore:
 async def _describe(session: AsyncSession, kind: EntryKind, row) -> str:
     """Frase corta de una fila, con nombres (para decir qué se ha borrado)."""
     employee = await session.get(EmployeeRow, row.employee_id)
+    if kind == "extra":
+        what = "hora extra" if row.kind == "overtime" else "otro trabajo"
+        hours = f"{row.hours.normalize()} h, " if row.hours is not None else ""
+        return f"{what} de {employee.name} el {row.day:%d/%m/%Y}: {row.description} ({hours}{row.amount:.2f} €)"
     if kind == "note":
         return f"nota «{row.text}» de {employee.name} ({row.month:%Y-%m})"
     building = await session.get(BuildingRow, row.building_id)

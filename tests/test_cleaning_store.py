@@ -7,7 +7,7 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import text
 
-from app.domain.cleanings import CleaningInput, FeeInput, InvalidCleaningData, NoteInput
+from app.domain.cleanings import CleaningInput, ExtraWorkInput, FeeInput, InvalidCleaningData, NoteInput
 from app.infrastructure.cleaning_store import PostgresCleaningStore
 from app.infrastructure.db import make_engine, make_session_factory
 
@@ -347,3 +347,48 @@ async def test_month_view_has_names_ids_and_totals(store):
     )
     assert (view.notes[0].employee, view.notes[0].text) == ("Ana", "Cristales extra")
     assert [t.total for t in view.totals] == [Decimal("122.00"), Decimal("130.00")]
+
+
+# --- Horas extra y otros trabajos ---
+
+
+def _overtime(employee="Lucía", day=date(2027, 1, 12)):
+    return ExtraWorkInput(employee, day, "overtime", "Martín Belda 32", Decimal("2.5"), Decimal("30"))
+
+
+def _other(employee="Lucía", day=date(2027, 1, 20)):
+    return ExtraWorkInput(employee, day, "other", "Cristales del portal", None, Decimal("45"))
+
+
+async def test_extra_work_is_saved_and_counted(store):
+    saved = await store.add_extra_work(ANA, JAN, [_other(), _overtime()])
+
+    view = await store.month_view(ANA, JAN)
+    assert saved == 2
+    assert [(e.kind, e.day.day) for e in view.extras] == [("overtime", 12), ("other", 20)]  # por fecha
+    assert view.extras[0].hours == Decimal("2.50") and view.extras[0].description == "Martín Belda 32"
+    lucia = next(t for t in view.totals if t.name == "Lucía")
+    assert lucia.extras == Decimal("75.00") and lucia.total == Decimal("75.00")
+
+
+async def test_extra_work_unknown_employee_saves_nothing(store):
+    with pytest.raises(InvalidCleaningData, match="Nadia"):
+        await store.add_extra_work(ANA, JAN, [_overtime(), _other(employee="Nadia")])
+
+    assert (await store.month_view(ANA, JAN)).extras == []
+
+
+async def test_extra_work_day_outside_month_is_rejected(store):
+    with pytest.raises(InvalidCleaningData, match="no es del mes"):
+        await store.add_extra_work(ANA, JAN, [_overtime(day=date(2027, 2, 3))])
+
+
+async def test_delete_extra_says_what_and_respects_account(store):
+    await store.add_extra_work(ANA, JAN, [_overtime()])
+    extra_id = (await store.month_view(ANA, JAN)).extras[0].id
+
+    assert await store.delete_entry(LUIS, "extra", extra_id) is None  # de otra cuenta: no existe
+    deleted = await store.delete_entry(ANA, "extra", extra_id)
+
+    assert deleted == "hora extra de Lucía el 12/01/2027: Martín Belda 32 (2.5 h, 30.00 €)"
+    assert (await store.month_view(ANA, JAN)).extras == []

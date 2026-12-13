@@ -33,6 +33,7 @@ TABLES = (
     "monthly_fees",
     "employee_notes",
     "cuadrante_templates",
+    "extra_work",
 )
 
 

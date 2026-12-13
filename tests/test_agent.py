@@ -331,7 +331,7 @@ class FakeCleanings:
     async def month_view(self, user_id, month):
         from app.domain.cleanings import MonthView
 
-        return MonthView(month, [], [], [], [])
+        return MonthView(month, [], [], [], [], [])
 
 
 @pytest.mark.anyio

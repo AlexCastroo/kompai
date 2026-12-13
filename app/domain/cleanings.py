@@ -15,7 +15,9 @@ from typing import Literal
 # hourly = por horas · fixed = precio cerrado por limpieza · monthly = cuota mensual
 PayMode = Literal["hourly", "fixed", "monthly"]
 # Lo que se puede borrar por id (Hito 14).
-EntryKind = Literal["cleaning", "fee", "note"]
+EntryKind = Literal["cleaning", "fee", "note", "extra"]
+# Horas extra y otros trabajos: fecha, motivo e importe (lo dice la usuaria).
+ExtraKind = Literal["other", "overtime"]
 
 
 def name_key(name: str) -> str:
@@ -114,6 +116,18 @@ class NoteInput:
 
 
 @dataclass
+class ExtraWorkInput:
+    """Otro trabajo u hora extra. Las horas solo en las horas extra; el importe no se calcula."""
+
+    employee: str
+    day: date
+    kind: ExtraKind
+    description: str  # edificio o motivo, texto libre
+    hours: Decimal | None
+    amount: Decimal
+
+
+@dataclass
 class SaveResult:
     cleanings: int
     fees: int
@@ -129,6 +143,7 @@ class EmployeeTotal:
     fixed: Decimal
     fees: Decimal
     adjustments: Decimal
+    extras: Decimal  # horas extra y otros trabajos
     total: Decimal
 
 
@@ -165,9 +180,21 @@ class NoteView:
 
 
 @dataclass
+class ExtraWorkView:
+    id: int
+    employee: str
+    day: date
+    kind: ExtraKind
+    description: str
+    hours: Decimal | None
+    amount: Decimal
+
+
+@dataclass
 class MonthView:
     month: date
     cleanings: list[CleaningView]
     fees: list[FeeView]
     notes: list[NoteView]
     totals: list[EmployeeTotal]
+    extras: list[ExtraWorkView]  # por fecha

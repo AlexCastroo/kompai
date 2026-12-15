@@ -1,11 +1,10 @@
-"""Notas de voz → texto con un modelo de audio de OpenAI (Hito 12, enfoque B2)."""
+"""Notas de voz → texto con gpt-transcribe y los nombres de la cuenta como keywords."""
 
-import base64
 from types import SimpleNamespace
 
 import pytest
 
-from app.ai.voice import VoiceNotes
+from app.ai.voice import MAX_KEYWORDS, TRANSCRIBE_PROMPT, VoiceNotes, _keywords
 from app.domain.voice import InvalidAudio
 
 
@@ -20,52 +19,104 @@ class FakeMedia:
 
 
 class FakeOpenAI:
-    """Sustituye a client.chat.completions.create: guarda la petición y responde un texto fijo."""
+    """Sustituye a client.audio.transcriptions.create: guarda la petición y responde un texto fijo."""
 
-    def __init__(self, text: str | None):
+    def __init__(self, text: str):
         self.requests: list[dict] = []
-        self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
+        self.audio = SimpleNamespace(transcriptions=SimpleNamespace(create=self._create))
         self._text = text
 
     async def _create(self, **kwargs):
         self.requests.append(kwargs)
-        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=self._text))])
+        return SimpleNamespace(text=self._text)
+
+
+class FakeNames:
+    """Sustituye al almacén de cuadrantes: nombres fijos o un fallo a propósito."""
+
+    def __init__(self, names: list[str] | None = None, error: Exception | None = None):
+        self._names = names or []
+        self._error = error
+        self.asked: list[str] = []
+
+    async def names(self, user_id: str) -> list[str]:
+        self.asked.append(user_id)
+        if self._error:
+            raise self._error
+        return self._names
 
 
 @pytest.mark.anyio
-async def test_voice_note_is_downloaded_converted_and_transcribed(make_ogg):
-    media, openai = FakeMedia(make_ogg(1.0)), FakeOpenAI("  María, asígnale Calle Juanito.  ")
+async def test_voice_note_is_transcribed_with_account_names(make_ogg):
+    media, openai = FakeMedia(make_ogg(1.0)), FakeOpenAI("  Sierri, Martín Belda.  ")
+    names = FakeNames(["Sierri", "Martín Belda 32"])
 
-    text = await VoiceNotes(openai, media, model="gpt-audio-mini").transcribe("MEDIA_ID")
+    text = await VoiceNotes(openai, media, model="gpt-transcribe", names=names).transcribe("MEDIA_ID", "madre")
 
-    assert text == "María, asígnale Calle Juanito."
-    assert media.asked == ["MEDIA_ID"]
+    assert text == "Sierri, Martín Belda."
+    assert media.asked == ["MEDIA_ID"] and names.asked == ["madre"]
     request = openai.requests[0]
-    assert request["model"] == "gpt-audio-mini"
-    assert request["modalities"] == ["text"]  # que responda con texto, no con voz
-    # La orden de transcribir va TAMBIÉN junto al audio: solo en el mensaje de
-    # sistema, el modelo a veces respondía a la pregunta del audio en vez de
-    # transcribirla (prueba real: "¿Qué tareas tengo para mañana?").
-    order, audio = request["messages"][-1]["content"]
-    assert order["type"] == "text" and "No respondas" in order["text"]
-    # El audio va como wav en base64 (los modelos de audio no aceptan ogg).
-    assert audio["type"] == "input_audio"
-    assert audio["input_audio"]["format"] == "wav"
-    assert base64.b64decode(audio["input_audio"]["data"])[:4] == b"RIFF"
-    # Se le pide transcribir literal, no responder al contenido.
-    assert "literal" in request["messages"][0]["content"]
+    assert request["model"] == "gpt-transcribe"
+    # El audio va como wav (to_wav sigue midiendo la duración y cortando los largos).
+    filename, data = request["file"]
+    assert filename.endswith(".wav") and data[:4] == b"RIFF"
+    assert request["prompt"] == TRANSCRIBE_PROMPT
+    assert request["languages"] == ["es"]
+    assert request["keywords"] == ["Sierri", "Martín Belda 32"]
+
+
+@pytest.mark.anyio
+async def test_names_with_forbidden_characters_are_dropped(make_ogg):
+    # La API rechaza la petición ENTERA si un keyword lleva <, > o saltos de línea.
+    openai = FakeOpenAI("hola")
+    names = FakeNames(["Sierri", "Ana <b>", "Calle\nSol", "Sierri"])
+
+    await VoiceNotes(openai, FakeMedia(make_ogg(1.0)), model="m", names=names).transcribe("X", "madre")
+
+    assert openai.requests[0]["keywords"] == ["Sierri"]
+
+
+def test_keywords_are_capped():
+    assert len(_keywords([f"Nombre {i}" for i in range(150)])) == MAX_KEYWORDS
+
+
+@pytest.mark.anyio
+async def test_no_names_sends_no_keywords(make_ogg):
+    openai = FakeOpenAI("hola")
+
+    await VoiceNotes(openai, FakeMedia(make_ogg(1.0)), model="m", names=FakeNames([])).transcribe("X", "madre")
+
+    request = openai.requests[0]
+    assert request["languages"] == ["es"] and "keywords" not in request
+
+
+@pytest.mark.anyio
+async def test_names_failure_still_transcribes_without_keywords(make_ogg, caplog):
+    openai = FakeOpenAI("hola")
+    names = FakeNames(error=RuntimeError("Postgres caído"))
+
+    text = await VoiceNotes(openai, FakeMedia(make_ogg(1.0)), model="m", names=names).transcribe("X", "madre")
+
+    assert text == "hola"
+    assert "keywords" not in openai.requests[0]
+    assert "nombres" in caplog.text.lower()  # aviso, sin contenido
 
 
 @pytest.mark.anyio
 async def test_empty_transcription_is_invalid_audio(make_ogg):
     with pytest.raises(InvalidAudio):
-        await VoiceNotes(FakeOpenAI("   "), FakeMedia(make_ogg(1.0)), model="m").transcribe("X")
+        await VoiceNotes(FakeOpenAI("   "), FakeMedia(make_ogg(1.0)), model="m").transcribe("X", "madre")
 
 
 @pytest.mark.anyio
 async def test_transcription_is_not_logged(make_ogg, caplog):
     caplog.set_level("DEBUG")
-    await VoiceNotes(FakeOpenAI("dato privado"), FakeMedia(make_ogg(1.0)), model="m").transcribe("X")
+    names = FakeNames(["Sierri"])
+
+    await VoiceNotes(FakeOpenAI("dato privado"), FakeMedia(make_ogg(1.0)), model="m", names=names).transcribe(
+        "X", "madre"
+    )
 
     assert "dato privado" not in caplog.text
+    assert "Sierri" not in caplog.text
     assert "Nota de voz" in caplog.text  # solo la duración

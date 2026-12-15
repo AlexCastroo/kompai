@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.ai.voice import MAX_KEYWORDS, TRANSCRIBE_PROMPT, VoiceNotes, _keywords
+from app.ai.voice import MAX_KEYWORDS, TRANSCRIBE_PROMPT, TRANSCRIBE_TIMEOUT_SECONDS, VoiceNotes, _keywords
 from app.domain.voice import InvalidAudio
 
 
@@ -61,6 +61,8 @@ async def test_voice_note_is_transcribed_with_account_names(make_ogg):
     filename, data = request["file"]
     assert filename.endswith(".wav") and data[:4] == b"RIFF"
     assert request["prompt"] == TRANSCRIBE_PROMPT
+    # Una nota de 5 min son ~9,6 MB de wav: 30 s (el del cliente) puede no bastar.
+    assert request["timeout"] == TRANSCRIBE_TIMEOUT_SECONDS
     assert request["languages"] == ["es"]
     assert request["keywords"] == ["Sierri", "Martín Belda 32"]
 

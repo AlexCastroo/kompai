@@ -26,6 +26,9 @@ TRANSCRIBE_PROMPT = (
     "Cuadrantes de limpieza de empleadas con sus edificios, importes, limpiezas, trabajos puntuales y horas extra"
 )
 LANGUAGES = ["es"]
+# Una nota de 5 minutos son ~9,6 MB de wav: el tiempo general del cliente (30 s)
+# podría no bastar para subirla y transcribirla, y cada reintento la subiría otra vez.
+TRANSCRIBE_TIMEOUT_SECONDS = 120.0
 MAX_KEYWORDS = 100  # una cuenta tiene unas decenas de nombres: sobra
 # La API rechaza la petición ENTERA si un keyword lleva alguno de estos.
 _FORBIDDEN = ("<", ">", "\r", "\n")
@@ -74,6 +77,7 @@ class VoiceNotes:
             model=self._model,
             file=("nota.wav", wav),  # el SDK necesita un nombre con extensión
             prompt=TRANSCRIBE_PROMPT,
+            timeout=TRANSCRIBE_TIMEOUT_SECONDS,
             **context,
         )
         text = (response.text or "").strip()

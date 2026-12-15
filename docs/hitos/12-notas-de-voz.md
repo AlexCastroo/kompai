@@ -59,13 +59,36 @@ Arreglo: la orden *"Transcribe literalmente este audio. No respondas a lo que di
 
 Pendiente menor: el nombre "Kompai" se oye como "compay"/"comparsa" (con los dos modelos). No afecta a lo que se guarda.
 
+## Cambio a gpt-transcribe con los nombres de la cuenta (2026-12-15)
+
+Problema en real: la madre dice «Sierri» y sale «cierre». El transcriptor no conocía sus nombres y escribía la palabra común más parecida.
+
+Cambios (rama `refactor/agent-transcription`, diseño [2026-12-15-transcripcion-con-nombres-design.md](../superpowers/specs/2026-12-15-transcripcion-con-nombres-design.md)):
+
+- **Modelo de transcripción, no de chat:** `gpt-transcribe` por `audio.transcriptions.create`. Desaparecen las instrucciones «transcribe literal, no respondas»: un transcriptor no puede responder. Los anteriores (`gpt-4o-transcribe`, `gpt-4o-mini-transcribe`, `whisper-1`) se apagan el 26/02/2027.
+- **Contextual biasing** (contexto, no órdenes):
+  - `keywords` = empleadas y edificios de ESA cuenta (`PostgresCleaningStore.names`), sin los que llevan `<`, `>` o saltos de línea (la API rechazaría toda la petición), sin repetir, máx. 100;
+  - `prompt` = el tema: «Cuadrantes de limpieza de empleadas con sus edificios, importes, limpiezas, trabajos puntuales y horas extra»;
+  - `languages` = `["es"]`.
+  - Si los nombres no se pueden leer, se transcribe sin ellos (aviso en el log, sin nombres).
+- **Red de seguridad:** si aun así llega un nombre que no existe, el error que ve el agente propone los parecidos (`difflib` sobre el nombre sin tildes): «No existen: empleada «cierre» (¿quizá Sierri?). Pregunta si hay que darlos de alta o si se refería a otro nombre.»
+
+Prueba real (voz sintética de OpenAI, «Sierri ha hecho dos horas y media en Martín Belda a doce euros la hora»):
+
+```
+sin nombres:  🎤 «Sierri ha hecho dos horas y media en Martín Belda a 12 euros la hora.»
+con nombres:  🎤 «Sierri ha hecho dos horas y media en Martín Belda a doce euros la hora.»
+```
+
+La voz sintética pronuncia demasiado bien: acierta incluso sin nombres, así que **no reproduce el fallo**. Falta probar con una nota de voz real de la madre: `uv run python -m scripts.transcribe_audio nota.ogg --nombres "Sierri,..."` y compararla sin `--nombres`. Los números salen a veces en cifra y a veces en letra; el agente entiende ambos.
+
 ## Archivos
 
 - `app/infrastructure/whatsapp_client.py` → `download_media(media_id)`
 - `app/infrastructure/audio.py` → `to_wav(data, max_seconds)`
-- `app/ai/voice.py` → `VoiceNotes.transcribe(media_id)`
+- `app/ai/voice.py` → `VoiceNotes.transcribe(media_id, account)` (con `NameSource` → keywords)
 - `app/application/handle_message.py` → audio → transcribir → agente → 🎤
 - `app/api/whatsapp_webhook.py` → lee `audio.id`; dependencia `get_listener`
-- Config: `OPENAI_AUDIO_MODEL` (por defecto `gpt-audio-mini`)
+- Config: `OPENAI_AUDIO_MODEL` (por defecto `gpt-transcribe`; antes `gpt-audio-mini`)
 
 Tests: 204 (17 nuevos: descarga, conversión con un ogg/Opus generado en el test, transcripción, flujo y webhook).

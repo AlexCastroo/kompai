@@ -53,9 +53,12 @@ def _shorten(text: str, limit: int) -> str:
 
 
 class Listener(Protocol):
-    """Pasa una nota de voz a texto (Hito 12)."""
+    """Pasa una nota de voz a texto (Hito 12).
 
-    async def transcribe(self, media_id: str) -> str: ...
+    account: la cuenta que habla; sus nombres (empleadas, edificios) ayudan a transcribir.
+    """
+
+    async def transcribe(self, media_id: str, account: str) -> str: ...
 
 
 async def handle_message(
@@ -78,7 +81,7 @@ async def handle_message(
         elif message.type == "audio" and message.media_id and listener:
             # Nota de voz: primero a texto; después, igual que un mensaje escrito.
             try:
-                heard = text = await listener.transcribe(message.media_id)
+                heard = text = await listener.transcribe(message.media_id, message.account)
             except AudioTooLong:
                 reply = AUDIO_TOO_LONG_MESSAGE
             except Exception:

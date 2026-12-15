@@ -221,10 +221,10 @@ class FakeListener:
     def __init__(self, heard: str = "Lo que dijo", error: Exception | None = None):
         self.heard = heard
         self.error = error
-        self.asked: list[str] = []
+        self.asked: list[tuple[str, str]] = []
 
-    async def transcribe(self, media_id: str) -> str:
-        self.asked.append(media_id)
+    async def transcribe(self, media_id: str, account: str) -> str:
+        self.asked.append((media_id, account))
         if self.error:
             raise self.error
         return self.heard
@@ -241,7 +241,7 @@ async def test_voice_note_is_answered_showing_what_was_heard():
 
     await handle_message(voice_message(), sender, responder, UserLocks(), listener)
 
-    assert listener.asked == ["MEDIA_ID"]
+    assert listener.asked == [("MEDIA_ID", "34600111222")]
     assert responder.received == [("34600111222", "Asígnale Calle Juanito los jueves")]
     # Lo entendido va delante: así un error de transcripción se ve al momento.
     assert sender.sent == [("34600111222", "🎤 «Asígnale Calle Juanito los jueves»\n\nHecho: guardado.")]
@@ -347,3 +347,16 @@ async def test_two_phones_of_one_account_share_the_lock():
 
     assert responder.events == ["empieza uno", "termina uno", "empieza dos", "termina dos"]
     assert [to for to, _ in sender.sent] == ["34611111111", "34622222222"]
+
+
+@pytest.mark.anyio
+async def test_voice_note_is_transcribed_for_the_account():
+    # Los nombres que se esperan oír son los de la CUENTA (sus móviles comparten datos).
+    listener = FakeListener(heard="Hola")
+    message = IncomingMessage(
+        message_id="wamid.9", sender="34600111222", account="madre", type="audio", media_id="MEDIA_ID"
+    )
+
+    await handle_message(message, FakeSender(), FakeResponder(), UserLocks(), listener)
+
+    assert listener.asked == [("MEDIA_ID", "madre")]

@@ -401,3 +401,46 @@ async def test_delete_extra_with_whole_tens_of_hours_reads_well(store):
     deleted = await store.delete_entry(ANA, "extra", extra_id)
 
     assert "(10 h, 120.00 €)" in deleted
+
+
+# --- Nombres de la cuenta y parecidos (transcripción con nombres) ---
+
+
+async def test_names_lists_employees_then_buildings_of_the_account(store):
+    await store.add_employee(LUIS, "Pedro")
+
+    assert await store.names(ANA) == ["Ana", "Lucía", "Calle Sol 4", "Martín Belda 32"]
+
+
+async def test_unknown_name_suggests_similar_one(store):
+    await store.add_employee(ANA, "Sierri")
+
+    with pytest.raises(InvalidCleaningData) as error:
+        await store.save_month(ANA, JAN, [CleaningInput(date(2027, 1, 7), "Calle Sol 4", "cierre")])
+
+    message = str(error.value)
+    assert message.startswith("No existen: ")
+    assert "«cierre» (¿quizá Sierri?)" in message
+
+
+async def test_unknown_name_without_similar_has_no_suggestion(store):
+    with pytest.raises(InvalidCleaningData) as error:
+        await store.save_month(ANA, JAN, [CleaningInput(date(2027, 1, 7), "Calle Sol 4", "Xavier")])
+
+    assert "quizá" not in str(error.value)
+
+
+async def test_suggestions_never_show_other_accounts_names(store):
+    await store.add_employee(LUIS, "Sierri")
+
+    with pytest.raises(InvalidCleaningData) as error:
+        await store.save_month(ANA, JAN, [CleaningInput(date(2027, 1, 7), "Calle Sol 4", "cierre")])
+
+    assert "Sierri" not in str(error.value)
+
+
+async def test_extra_work_unknown_employee_suggests_similar_one(store):
+    await store.add_employee(ANA, "Sierri")
+
+    with pytest.raises(InvalidCleaningData, match=r"«cierre» \(¿quizá Sierri\?\)"):
+        await store.add_extra_work(ANA, JAN, [_overtime(employee="cierre")])

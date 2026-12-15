@@ -36,7 +36,7 @@ class FakeResponder:
 
 
 class FakeListener:
-    async def transcribe(self, media_id: str) -> str:
+    async def transcribe(self, media_id: str, account: str) -> str:
         return f"audio {media_id}"
 
 
@@ -206,7 +206,7 @@ class SpyListener:
     def __init__(self):
         self.calls = 0
 
-    async def transcribe(self, media_id: str) -> str:
+    async def transcribe(self, media_id: str, account: str) -> str:
         self.calls += 1
         return "audio"
 

@@ -93,8 +93,14 @@ def get_listener(
     settings: SettingsDep,
     whatsapp: Annotated[WhatsAppClient, Depends(get_whatsapp_client)],
 ) -> VoiceNotes:
-    # Notas de voz (Hito 12): un modelo de audio escucha; el agente actúa.
-    return VoiceNotes(client=request.app.state.openai, media=whatsapp, model=settings.openai_audio_model)
+    # Notas de voz (Hito 12): gpt-transcribe transcribe con los nombres de la cuenta
+    # (empleadas y edificios del almacén de cuadrantes); el agente actúa.
+    return VoiceNotes(
+        client=request.app.state.openai,
+        media=whatsapp,
+        model=settings.openai_audio_model,
+        names=request.app.state.cleaning_store,
+    )
 
 
 def get_accounts(request: Request) -> AccountDirectory:

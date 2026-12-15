@@ -12,6 +12,7 @@ Nunca se registran en el log (llevan nombres e importes).
 Ver docs/superpowers/specs/2026-12-10-base-de-datos-cuadrantes-design.md
 """
 
+import difflib
 from datetime import date
 from decimal import Decimal
 
@@ -74,6 +75,20 @@ _CONSTRAINT_MESSAGES = {
 class PostgresCleaningStore:
     def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
         self._sessions = sessions
+
+    async def names(self, user_id: str) -> list[str]:
+        """Empleadas y edificios de la cuenta (las empleadas primero), tal como se guardaron.
+
+        Los usa la transcripción de las notas de voz como vocabulario esperado.
+        """
+        async with self._sessions() as session:
+            employees = await session.scalars(
+                select(EmployeeRow.name).where(EmployeeRow.user_id == user_id).order_by(EmployeeRow.name)
+            )
+            buildings = await session.scalars(
+                select(BuildingRow.name).where(BuildingRow.user_id == user_id).order_by(BuildingRow.name)
+            )
+            return [*employees, *buildings]
 
     async def add_employee(self, user_id: str, name: str) -> Employee:
         name = _clean_name(name)
@@ -170,8 +185,9 @@ class PostgresCleaningStore:
             employees = await _by_name(session, EmployeeRow, user_id)
             missing = list(dict.fromkeys(i.employee.strip() for i in items if _key(i.employee) not in employees))
             if missing:
+                found = ", ".join(f"empleada «{m}»{_suggest(m, employees)}" for m in missing)
                 raise InvalidCleaningData(
-                    f"No existen: {', '.join(f'empleada «{m}»' for m in missing)}. Pregunta si hay que darlas de alta."
+                    f"No existen: {found}. Pregunta si hay que darlas de alta o si se refería a otro nombre."
                 )
             for number, item in enumerate(items, start=1):
                 if item.day.replace(day=1) != month:
@@ -461,11 +477,21 @@ def _check_names_exist(cleanings, fees, notes, employees: dict, buildings: dict)
     ]:
         if _key(name) not in known and (kind, _key(name)) not in seen:
             seen.add((kind, _key(name)))
-            missing.append(f"{kind} «{name.strip()}»")
+            missing.append(f"{kind} «{name.strip()}»{_suggest(name, known)}")
     if missing:
         raise InvalidCleaningData(
-            f"No existen: {', '.join(missing)}. Pregunta si hay que darlos de alta."
+            f"No existen: {', '.join(missing)}. Pregunta si hay que darlos de alta o si se refería a otro nombre."
         )
+
+
+def _suggest(name: str, known: dict) -> str:
+    """Nombres guardados parecidos a uno que no existe: " (¿quizá Sierri?)" o "".
+
+    Una nota de voz puede convertir «Sierri» en «cierre»: así el modelo puede
+    preguntar si se refería a ella. `known` es el de _by_name (solo esta cuenta).
+    """
+    close = difflib.get_close_matches(_key(name), list(known), n=3, cutoff=0.6)
+    return f" (¿quizá {', '.join(known[k].name for k in close)}?)" if close else ""
 
 
 # --- Limpiezas ---
